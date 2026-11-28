@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { IndexStatus } from '../lib/indexStatus';
 import { ScanProgress } from './ScanProgress';
@@ -102,5 +102,36 @@ describe('ScanProgress', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('status')).toHaveTextContent('1.500 van 12.000 bestanden');
+  });
+
+  // A scan is minutes of a single-board computer, so whoever started it can
+  // call it off from the page that shows it running (ADR 0004).
+  it('offers a way to stop a run in flight', () => {
+    const onStop = vi.fn();
+    render(<ScanProgress status={status({ discovered: 400, processed: 100 })} onStop={onStop} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop the scan' }));
+    expect(onStop).toHaveBeenCalled();
+  });
+
+  it('says so while the stop is in flight, and does not ask twice', () => {
+    const onStop = vi.fn();
+    render(
+      <ScanProgress
+        status={status({ discovered: 400, processed: 100 })}
+        onStop={onStop}
+        stopping
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'Stopping…' });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  // Nothing to stop once it has finished, and nothing to stop without a
+  // handler: App withholds it rather than showing a button that does nothing.
+  it('offers no stop button when no run is in flight', () => {
+    render(<ScanProgress status={status({ status: 'complete' })} onStop={() => {}} />);
+    expect(screen.queryByRole('button', { name: /stop/i })).toBeNull();
   });
 });

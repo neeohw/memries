@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { IndexingScreen } from './IndexingScreen';
 
@@ -7,6 +7,17 @@ function splash(): HTMLElement {
 }
 
 describe('IndexingScreen', () => {
+  // It says one thing. A run is started, reported and stopped on the Folders
+  // page, and a reader waiting for their photos has no use for a line about a
+  // scan they did not ask for (ADR 0004).
+  it('names what it is waiting for and nothing else', () => {
+    render(<IndexingScreen leaving={false} onExited={() => {}} />);
+    expect(screen.getByRole('heading', { name: 'Opening your library…' })).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('stops eating clicks as soon as it starts fading', () => {
     // It stays mounted for 420ms after the fade, as a full-screen z-40
     // overlay. Without this, a click in that window is swallowed by something
@@ -17,36 +28,9 @@ describe('IndexingScreen', () => {
   });
 
   it('keeps accepting clicks while it is still the whole screen', () => {
-    const onRetry = vi.fn();
-    render(<IndexingScreen leaving={false} onExited={() => {}} onRetry={onRetry} loadError />);
-    expect(splash()).not.toHaveClass('pointer-events-none');
-    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
-    expect(onRetry).toHaveBeenCalled();
-  });
-
-  // A scan is minutes of a single-board computer, so whoever started it can
-  // call it off from the screen that is showing it (ADR 0004).
-  it('offers a way to stop the run it is showing', () => {
-    const onStop = vi.fn();
-    render(<IndexingScreen leaving={false} onExited={() => {}} onStop={onStop} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Stop the scan' }));
-    expect(onStop).toHaveBeenCalled();
-  });
-
-  it('says so while the stop is in flight, and does not ask twice', () => {
-    const onStop = vi.fn();
-    render(<IndexingScreen leaving={false} onExited={() => {}} onStop={onStop} stopping />);
-    const button = screen.getByRole('button', { name: 'Stopping…' });
-    expect(button).toBeDisabled();
-    fireEvent.click(button);
-    expect(onStop).not.toHaveBeenCalled();
-  });
-
-  // Nothing running, nothing to stop: App withholds the handler rather than
-  // showing a button that would do nothing.
-  it('shows no stop button without a handler', () => {
     render(<IndexingScreen leaving={false} onExited={() => {}} />);
-    expect(screen.queryByRole('button', { name: /stop/i })).toBeNull();
+    expect(splash()).not.toHaveClass('pointer-events-none');
+    expect(splash()).toHaveAttribute('aria-busy', 'true');
   });
 
   it('waits for the fade before exiting, rather than exiting at once', () => {

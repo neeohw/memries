@@ -129,10 +129,6 @@ function AppRoutes({
 function Library({ onSignOut }: { onSignOut: () => void }) {
   const {
     status: indexStatus,
-    isError: indexError,
-    isReadyForPhotos,
-    retry: indexRetry,
-    retrying: indexRetrying,
     stop: indexStop,
     stopping: indexStopping,
     canStop: indexCanStop,
@@ -164,13 +160,13 @@ function Library({ onSignOut }: { onSignOut: () => void }) {
   // 0031). Enabled only at that level, so a reader who never zooms out never
   // pays for it.
   const yearMode = granularity === 'year';
-  const summaryQuery = useYearSummary(isReadyForPhotos && yearMode);
+  const summaryQuery = useYearSummary(yearMode);
   const feedFilter = useMemo(() => (focusTo ? { to: focusTo } : undefined), [focusTo]);
-  const timelineQuery = usePhotos(isReadyForPhotos, feedFilter);
+  const timelineQuery = usePhotos(true, feedFilter);
   // Drives the date scrubber's track. Independent of which tab is open so the
   // scrubber is ready the moment Memories is.
-  const histogramQuery = useTimelineHistogram(isReadyForPhotos);
-  const favoritesQuery = usePhotos(isReadyForPhotos && tab === 'favorites', { favorite: true });
+  const histogramQuery = useTimelineHistogram(true);
+  const favoritesQuery = usePhotos(tab === 'favorites', { favorite: true });
 
   const meQuery = useMe();
   const admin = meQuery.data?.admin === true;
@@ -198,8 +194,11 @@ function Library({ onSignOut }: { onSignOut: () => void }) {
   const activeQuery = tab === 'favorites' ? favoritesQuery : timelineQuery;
   const showQueryError = activeQuery.isError && tab !== 'folders';
 
-  const loadSettled = activeQuery.isSuccess || activeQuery.isError;
-  const canLeaveIndex = isReadyForPhotos && loadSettled && !indexRetrying;
+  // The curtain lifts when the library's first page has landed, one way or
+  // the other. It no longer waits on an index run: a reader is not kept out
+  // because an admin is scanning, and there is no state it can be stuck in
+  // (ADR 0004).
+  const canLeaveIndex = activeQuery.isSuccess || activeQuery.isError;
   const hideIndex = useCallback(() => setIndexVisible(false), []);
 
   /**
@@ -372,6 +371,11 @@ function Library({ onSignOut }: { onSignOut: () => void }) {
               onScan={(id) => scanSourceMutation.mutateAsync(id)}
               onPreview={(id, input) => previewSourceMutation.mutateAsync({ id, input })}
               indexStatus={indexStatus}
+              // A scan is minutes of a single-board computer, so whoever
+              // started it can call it off — from the page that shows it
+              // running. Only while one is in flight (ADR 0004).
+              onStopScan={indexCanStop ? indexStop : undefined}
+              stoppingScan={indexStopping}
             />
           )}
           {tab === 'albums' && selectedAlbumId && (
@@ -436,25 +440,7 @@ function Library({ onSignOut }: { onSignOut: () => void }) {
           )}
         </AppShell>
       )}
-      {indexVisible && (
-        <IndexingScreen
-          status={indexStatus}
-          leaving={canLeaveIndex}
-          onExited={hideIndex}
-          // Starting a run is an admin action now: the only trigger in the
-          // interface is Scan on the Folders page, and `POST /api/index`
-          // refuses anyone else (ADR 0004). Without this the button would be
-          // a 403 with nothing to say for itself.
-          onRetry={admin ? indexRetry : undefined}
-          retrying={indexRetrying}
-          // A scan is minutes of a single-board computer, so whoever started
-          // it can call it off. Only while one is actually in flight, and
-          // only for an admin, who is the only one who could have started it.
-          onStop={admin && indexCanStop ? indexStop : undefined}
-          stopping={indexStopping}
-          loadError={indexError && !indexStatus}
-        />
-      )}
+      {indexVisible && <IndexingScreen leaving={canLeaveIndex} onExited={hideIndex} />}
     </>
   );
 }
