@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!--
+    The Memries mark as a favicon: the same drawing as
+    src/components/Logo.tsx, shape for shape. Two things differ, and only
+    these two:
+
+    1. The colours are written out. A tab icon has no stylesheet to inherit,
+       so currentColor has nothing to resolve against, and the media query
+       below stands in for the app's theme. An SVG favicon is rendered by the
+       browser, so prefers-color-scheme works inside it; without it the
+       near-black lens would vanish into a dark tab strip.
+    2. There is a plate behind it. It guarantees contrast against any tab
+       colour rather than only the ones close to the app's background, and it
+       is what makes this file safe as the apple-touch-icon, since iOS
+       composites a transparent touch icon onto black. Full-bleed, so it costs
+       no room: it sits behind the shapes instead of around them.
+
+    The highlight in the pupil is a hole, so it shows the plate — light on
+    dark in one theme and dark on light in the other, which is how it stays
+    visible in both.
+  -->
+  <style>
+    .plate { fill: #F4F1EA }
+    .lens  { stroke: #1C1B19; fill: none; stroke-width: 3.6 }
+    .pupil { fill: #1C1B19 }
+    .flash { fill: #C9A27A }
+    @media (prefers-color-scheme: dark) {
+      .plate { fill: #1A1916 }
+      .lens  { stroke: #F0EDE6 }
+      .pupil { fill: #F0EDE6 }
+    }
+  </style>
+
+  <rect class="plate" x="0" y="0" width="32" height="32" rx="7"/>
+
+  <circle class="flash" cx="16" cy="5" r="3.5"/>
+  <circle class="lens" cx="16" cy="20.5" r="8.2"/>
+
+  <!-- Pupil r 3.8 at 16,20.5 with the highlight r 1.2 at 14.73,19.23 taken
+       out of it: one path, so evenodd can subtract the second circle. -->
+  <path class="pupil" fill-rule="evenodd"
+        d="M12.2 20.5a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0-7.6 0ZM13.53 19.23a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0Z"/>
+</svg>

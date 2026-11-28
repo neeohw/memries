@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#F4F1EA" />
+    <!-- An SVG favicon, so one file is sharp at every size and can carry its
+         own dark-mode rule. No .ico: nothing that still needs one is a browser
+         this app runs in.
+
+         public/icon.svg is the same drawing as the in-app mark, shape for
+         shape. It differs only in writing its colours out, since a favicon
+         inherits none, and in sitting on a plate, which also makes it usable
+         as the touch icon. The file says why. -->
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
     <title>Memries</title>
     <script>
       (function () {

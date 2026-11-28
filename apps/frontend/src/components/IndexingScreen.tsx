@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import { MemriesLogo } from './Logo';
 
 /**
  * The curtain over the library while its first page arrives.
@@ -43,9 +44,11 @@ export function IndexingScreen({ leaving, onExited }: { leaving: boolean; onExit
       aria-busy={!leaving}
     >
       <div className="flex w-full max-w-sm flex-col items-center text-center">
+        {/* The mark sits still inside the ring that turns: the thing being
+            waited for is the library, and the logo is what it is. */}
         <div className="relative grid h-20 w-20 place-items-center" aria-hidden>
           <span className="index-spin absolute inset-0 rounded-full border-2 border-plum/10 border-t-peach" />
-          <span className="index-pulse h-8 w-8 rounded-full bg-gradient-to-br from-peach to-blush" />
+          <MemriesLogo className="h-9 w-9 text-plum" />
         </div>
         <h2 className="mt-8 font-display text-2xl font-semibold tracking-tight">
           {t('indexing.opening')}
