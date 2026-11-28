@@ -16,14 +16,16 @@ import (
 )
 
 type fakeLibrary struct {
-	photos     map[string]*db.Photo
-	albums     map[string]*db.AlbumView
-	albumOwner map[string]string
-	filter     db.PhotoFilter
-	summaries  []db.YearSummary
-	perMonth   int
-	listed     bool
-	resetFor   string
+	failures     []db.IndexFailure
+	failureLimit int
+	photos       map[string]*db.Photo
+	albums       map[string]*db.AlbumView
+	albumOwner   map[string]string
+	filter       db.PhotoFilter
+	summaries    []db.YearSummary
+	perMonth     int
+	listed       bool
+	resetFor     string
 }
 
 func (f *fakeLibrary) GetPhoto(_ context.Context, _, key string) (*db.Photo, error) {
@@ -51,6 +53,11 @@ func (f *fakeLibrary) Timeline(context.Context, string, time.Time, time.Time) ([
 func (f *fakeLibrary) YearSummaries(_ context.Context, _ string, perMonth int) ([]db.YearSummary, error) {
 	f.perMonth = perMonth
 	return f.summaries, nil
+}
+
+func (f *fakeLibrary) ListIndexFailures(_ context.Context, limit int) ([]db.IndexFailure, error) {
+	f.failureLimit = limit
+	return f.failures, nil
 }
 
 func (f *fakeLibrary) SetFavorite(_ context.Context, _, photoID string, favorite bool) (*db.Photo, error) {

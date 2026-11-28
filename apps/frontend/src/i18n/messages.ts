@@ -144,6 +144,11 @@ export const en = {
     progress: 'Scan progress',
     done: 'Scan finished',
     summary: '{indexed} added · {skipped} unchanged',
+    whichFailed: 'Which files could not be read',
+    failuresLoading: 'Looking up which ones…',
+    failuresUnavailable: 'The list of failures could not be loaded.',
+    failuresGone: 'No details were recorded for this run.',
+    failedFolder: '{path} (the whole folder)',
     stop: 'Stop the scan',
     stopping: 'Stopping…',
     failedCount: {

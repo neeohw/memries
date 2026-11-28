@@ -18,6 +18,7 @@ import {
   useRemovePhotoFromAlbum,
 } from './hooks/useAlbums';
 import { useIndex } from './hooks/useIndex';
+import { useIndexFailures } from './hooks/useIndexFailures';
 import { useStoredZoom } from './hooks/useStoredZoom';
 import { useTimelineHistogram } from './hooks/useTimelineHistogram';
 import { useYearSummary } from './hooks/useYearSummary';
@@ -129,6 +130,9 @@ function Library() {
   const [actionsPhoto, setActionsPhoto] = useState<Photo | null>(null);
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [indexVisible, setIndexVisible] = useState(true);
+  // Only once an admin opens the list on the Folders page: the count is in the
+  // status already, and this names paths on the server's disk (ADR 0023).
+  const [showScanFailures, setShowScanFailures] = useState(false);
 
   // Year view reads a sampled overview of the whole library instead of the
   // feed: a few photos per month per year, with each year's real count (ADR
@@ -151,6 +155,7 @@ function Library() {
     saving: savingLocale,
   } = useLocale(meQuery.data);
   const sourcesQuery = useSources(admin && tab === 'folders');
+  const scanFailures = useIndexFailures(admin && tab === 'folders' && showScanFailures);
   const createSourceMutation = useCreateSource();
   const updateSourceMutation = useUpdateSource();
   const deleteSourceMutation = useDeleteSource();
@@ -351,6 +356,10 @@ function Library() {
               // running. Only while one is in flight (ADR 0004).
               onStopScan={indexCanStop ? indexStop : undefined}
               stoppingScan={indexStopping}
+              scanFailures={scanFailures.data}
+              scanFailuresLoading={scanFailures.isPending && showScanFailures}
+              scanFailuresError={scanFailures.isError}
+              onShowScanFailures={setShowScanFailures}
             />
           )}
           {tab === 'albums' && selectedAlbumId && (

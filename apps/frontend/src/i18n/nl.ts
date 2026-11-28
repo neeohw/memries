@@ -137,6 +137,11 @@ export const nl: Messages = {
     progress: 'Voortgang scan',
     done: 'Scan voltooid',
     summary: '{indexed} toegevoegd · {skipped} onveranderd',
+    whichFailed: 'Welke bestanden niet gelezen konden worden',
+    failuresLoading: 'Opzoeken welke…',
+    failuresUnavailable: 'De lijst met mislukte bestanden kon niet worden geladen.',
+    failuresGone: 'Voor deze scan zijn geen details bewaard.',
+    failedFolder: '{path} (de hele map)',
     stop: 'Scan stoppen',
     stopping: 'Stoppen…',
     failedCount: {

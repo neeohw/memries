@@ -49,6 +49,45 @@ read, pluralised properly. A failure shows the **server's** message, which
 knows it was a permission error, and falls back to its own wording only when
 there is none.
 
+### The failed count names the files, on request
+
+"2 files could not be read" with no way to learn which two is a dead end: the
+count is on screen and the paths are on the server's disk, where only an admin
+with a shell can see them. The line now carries an **info button** that expands
+the list — each path, and the reason it was refused.
+
+The list is persisted, because the question is asked after the run has
+finished. `index_failures` holds one row per unreadable path, written by the
+indexer as it goes and **cleared by the next run before it starts**, so what is
+in it always describes the most recent attempt. That bounds it without a
+retention policy, and lets `path` be the primary key — a file fails at most
+once in a run.
+
+It is a **new migration file** rather than an edit to `0001_init.sql`. Additive,
+so it applies to an existing catalog without a backfill and without the
+delete-and-reindex that editing the schema in place costs
+([0020](0020-server-wide-library.md)) — nobody should reindex 11,000 photos to
+gain an empty table.
+
+Two caps, because a run that cannot read anything should not spend the card
+saying so: 200 rows, and 400 characters of each message. Past the first the
+indexer stops writing and logs once that it has. A run where thousands of files
+fail has one problem, not thousands.
+
+**A folder that could not be walked is recorded too, as `kind: "source"`.** It
+is counted in `failed` beside the files — which is why "2 files could not be
+read" can mean one file and one unreachable NAS — and the list says which it
+was, since those are not the same news.
+
+`GET /api/index/failures` is **admin-only**, like starting and stopping a run:
+it names paths on the server's disk and why each was refused, which is the
+folder configuration's business rather than a reader's.
+
+The list is fetched when the button is pressed, not alongside the status the
+page polls every 750ms. And `ScanProgress` takes it as a prop rather than
+calling the hook itself, like `status` before it: the component renders what it
+is handed, which is what keeps it testable without a query client.
+
 ### Two bugs found on the way
 
 `indexStatusCopy` returned hard-coded English, so the first-run indexing

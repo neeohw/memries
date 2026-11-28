@@ -266,7 +266,8 @@ let you in.
 - `/`             → frontend (built React + Tailwind)
 - `/api/*`        → backend (auth required)
 - `/api/index/status` → the current or last index run
-- `/api/index`    → `POST` starts (or dedupes) a folder scan
+- `/api/index`    → `POST` starts (or dedupes) a folder scan; `POST /api/index/stop` ends the one in flight. Both admin-only
+- `/api/index/failures` → what the last run could not read, path and reason. Admin-only
 - `/api/photos`   → cursor page (`limit`, opaque `cursor` → `next_cursor`; optional `year`, `favorite`, `q`)
 - `/api/photos/summary` → the whole library sampled for year view: every year with a few photos per month and its real count (`per_month`, 1-12, default 3)
 - `/api/photos/{id}/favorite` → `PUT` `{ "favorite": true }`
