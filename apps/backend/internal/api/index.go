@@ -7,7 +7,7 @@ import (
 )
 
 func (a *API) indexStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := auth.UserFromContext(r.Context()); !ok {
+	if _, ok := auth.IdentityFromContext(r.Context()); !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -24,7 +24,7 @@ func (a *API) indexStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) startIndex(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -62,7 +62,7 @@ func (a *API) startIndex(w http.ResponseWriter, r *http.Request) {
 // not an error — the current status comes back and pressing it twice is
 // harmless (ADR 0004).
 func (a *API) stopIndex(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

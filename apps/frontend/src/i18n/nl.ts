@@ -15,6 +15,9 @@ export const nl: Messages = {
     loading: 'Laden',
     unreachableTitle: 'We konden de server niet bereiken',
     unreachableBody: 'Controleer of Memries draait en probeer opnieuw.',
+    noIdentityTitle: 'Memries weet niet wie je bent',
+    noIdentityBody:
+      'Aanmelden gebeurt in de proxy vóór Memries, en die heeft je identiteit niet doorgegeven. Een beheerder kan nakijken of dat goed staat ingesteld.',
     retry: 'Opnieuw proberen',
   },
   nav: {
@@ -122,14 +125,6 @@ export const nl: Messages = {
       one: '{count} herinnering',
       other: '{count} herinneringen',
     },
-  },
-  signIn: {
-    heading: 'Aanmelden',
-    email: 'E-mailadres',
-    password: 'Wachtwoord',
-    submit: 'Aanmelden',
-    submitting: 'Aanmelden…',
-    failed: 'Ongeldige login of wachtwoord.',
   },
   indexing: {
     opening: 'Je bibliotheek wordt geopend…',

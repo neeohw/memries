@@ -71,7 +71,7 @@ func (a *API) Routes(r chi.Router) {
 }
 
 func (a *API) timeline(w http.ResponseWriter, r *http.Request) {
-	if _, ok := auth.UserFromContext(r.Context()); !ok {
+	if _, ok := auth.IdentityFromContext(r.Context()); !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -103,7 +103,7 @@ func (a *API) timeline(w http.ResponseWriter, r *http.Request) {
 func (a *API) photos(w http.ResponseWriter, r *http.Request) {
 	// The library is the same for everyone; the reader decides only which
 	// photos come back favorited (ADR 0020).
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -132,7 +132,7 @@ func (a *API) photos(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) photo(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -147,7 +147,7 @@ func (a *API) photo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) thumb(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -194,7 +194,7 @@ func (a *API) thumb(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) original(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

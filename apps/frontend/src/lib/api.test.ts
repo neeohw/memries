@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  SIGN_IN_FAILED,
+  fetchMe,
   UnauthorizedError,
   flattenPhotoPages,
   isUnauthorized,
@@ -9,8 +9,6 @@ import {
   mapPhoto,
   fetchPhotosPage,
   fetchYearSummary,
-  signIn,
-  signOut,
   wallClockFromApi,
 } from './api';
 import type { Photo } from '../models/photo';
@@ -149,67 +147,50 @@ describe('api mapping', () => {
   });
 });
 
-describe('signIn', () => {
+describe('fetchMe', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  function stubFetch(response: Partial<Response>) {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 500,
-      statusText: '',
-      headers: new Headers(),
-      text: async () => '',
-      json: async () => ({}),
-      ...response,
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    return fetchMock;
-  }
+  // There is no sign-in to test any more: the proxy in front authenticated
+  // before this app was served, and /api/me reports what it said (ADR 0032).
+  it('reads the identity the server was given, with where to sign out', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          email: 'admin@example.com',
+          name: 'Admin',
+          admin: true,
+          logout_url: 'https://auth.example.com/logout',
+        }),
+      }),
+    );
 
-  it('posts the credentials as JSON with the session cookie', async () => {
-    const fetchMock = stubFetch({
-      ok: true,
-      status: 200,
-      json: async () => ({ Email: 'admin@example.com', Name: 'Admin', admin: true }),
-    });
-
-    await expect(signIn('admin@example.com', 'password')).resolves.toEqual({
+    await expect(fetchMe()).resolves.toEqual({
       email: 'admin@example.com',
       name: 'Admin',
       admin: true,
       // A server that sends no locale means "follow the browser" (ADR 0021).
       locale: '',
+      logoutUrl: 'https://auth.example.com/logout',
     });
-
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('/auth/login');
-    expect(init.method).toBe('POST');
-    expect(init.credentials).toBe('include');
-    expect(JSON.parse(init.body)).toEqual({ login: 'admin@example.com', password: 'password' });
   });
 
-  it('reports a rejected sign-in without saying which field was wrong', async () => {
-    stubFetch({ ok: false, status: 401 });
-    await expect(signIn('admin@example.com', 'nope')).rejects.toThrow(SIGN_IN_FAILED);
-    // The message must not hint at whether the account exists.
-    expect(SIGN_IN_FAILED).not.toMatch(/unknown|no such|exist|account/i);
-  });
-
-  it('turns a throttled response into a wait time', async () => {
-    stubFetch({ ok: false, status: 429, headers: new Headers({ 'Retry-After': '90' }) });
-    await expect(signIn('admin@example.com', 'nope')).rejects.toThrow(/2 minute/);
-  });
-
-  it('falls back to a generic throttle message without Retry-After', async () => {
-    stubFetch({ ok: false, status: 429 });
-    await expect(signIn('admin@example.com', 'nope')).rejects.toThrow(/Too many attempts/);
-  });
-
-  it('treats an already-expired session as a successful sign-out', async () => {
-    stubFetch({ ok: false, status: 401 });
-    await expect(signOut()).resolves.toBeUndefined();
+  it('offers no sign-out when the proxy has no address for one', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ email: 'reader@example.com' }),
+      }),
+    );
+    await expect(fetchMe()).resolves.toMatchObject({ admin: false, logoutUrl: '' });
   });
 });
 

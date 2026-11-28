@@ -16,8 +16,9 @@ CREATE TABLE IF NOT EXISTS users (
   email            TEXT NOT NULL,
   name             TEXT NOT NULL DEFAULT '',
   role             TEXT NOT NULL DEFAULT 'user',
-  -- argon2id encoded hash (ADR 0016). Empty means the user cannot log in
-  -- with a password yet.
+  -- Vestigial: Memries holds no passwords (ADR 0032). Kept because dropping
+  -- a column means wiping the catalog while the schema is edited in place
+  -- (ADR 0020), and nothing reads it.
   password_hash    TEXT NOT NULL DEFAULT '',
   -- Preferred interface language: 'en', 'nl', or empty to follow whatever
   -- the reader's browser asks for (ADR 0021).

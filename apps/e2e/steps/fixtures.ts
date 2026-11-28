@@ -80,17 +80,14 @@ After({ timeout: 180_000 }, async ({ page }) => {
   await resetLibrary(page);
 });
 
+// There is no sign-in form any more. A forward-auth proxy asserts who is
+// asking and Memries reads it from a header (ADR 0032), so in the suite the
+// test plays the proxy: it sets the header its worker's owner is known by.
+// The stack's Caddy passes request headers through, which is what makes that
+// work and is also why the stack is not a deployment anyone should copy.
 export async function signIn(page: Page) {
+  await page.context().setExtraHTTPHeaders({ 'Remote-Email': currentOwner() });
   await page.goto('/');
-  const login = page.locator('input[name="login"]');
-  try {
-    await login.waitFor({ state: 'visible', timeout: 20_000 });
-    await login.fill(currentOwner());
-    await page.locator('input[name="password"]').fill('password');
-    await page.locator('[type="submit"]').first().click();
-  } catch {
-    // Session cookie already present, or the splash is already showing.
-  }
   await expect(page.getByRole('heading', { name: 'Your memries' })).toBeVisible({
     timeout: 120_000,
   });

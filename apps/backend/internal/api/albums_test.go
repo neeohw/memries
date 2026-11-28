@@ -227,7 +227,7 @@ func (f *fakeLibrary) ClearOwnerAlbumsAndFavorites(_ context.Context, ownerID st
 }
 
 func withUser(r *http.Request, key string) *http.Request {
-	return r.WithContext(auth.WithUser(r.Context(), &auth.SessionUser{Key: key, Email: "admin@example.com"}))
+	return r.WithContext(auth.WithIdentity(r.Context(), &auth.Identity{Key: key, Email: "admin@example.com"}))
 }
 
 func TestCreateAlbumAndAddPhoto(t *testing.T) {

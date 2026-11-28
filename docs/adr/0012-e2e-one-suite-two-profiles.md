@@ -50,7 +50,7 @@ bare `prepare-fixtures` — which rebuilds every slot — is reserved for stack 
 
 Running more workers than there are accounts is an error with a message naming
 the fix, not a silent fall back to sharing: `MEMRIES_BOOTSTRAP_PASSWORD` is the
-only way an account gets a password ([0016](0016-local-password-auth.md)), so
+only way an account exists ([0032](0032-identity-from-a-forward-auth-proxy.md)), so
 the emails must be in the stack's environment before the suite starts.
 
 What is still shared is the stack itself: one backend process, one SQLite file

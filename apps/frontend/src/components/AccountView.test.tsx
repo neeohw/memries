@@ -9,7 +9,7 @@ function renderPage(overrides: Partial<Parameters<typeof AccountView>[0]> = {}) 
     email: 'maarten@example.com',
     locale: '',
     onLocaleChange: vi.fn(),
-    onSignOut: vi.fn(),
+    logoutUrl: 'https://auth.example.com/logout',
     ...overrides,
   };
   render(<AccountView {...props} />);
@@ -56,11 +56,22 @@ describe('AccountView', () => {
     expect(screen.getByText(/Dates and times follow the language/)).toBeTruthy();
   });
 
-  it('names who is signed in and offers the way out', () => {
-    const props = renderPage();
+  // Signing out is the authenticating proxy's business — there is no session
+  // here to end — so the way out is a link to it (ADR 0032).
+  it('names who is signed in and links out to the proxy to sign out', () => {
+    renderPage();
     expect(screen.getAllByText(/maarten@example\.com/).length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: /Sign out/ }));
-    expect(props.onSignOut).toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: /Sign out/ })).toHaveAttribute(
+      'href',
+      'https://auth.example.com/logout',
+    );
+  });
+
+  // A proxy with no logout address gets no button that would go nowhere.
+  it('offers no way out when there is nowhere to send them', () => {
+    renderPage({ logoutUrl: '' });
+    expect(screen.queryByRole('link', { name: /Sign out/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Sign out/ })).toBeNull();
   });
 
   it('disables the choices while one is saving', () => {

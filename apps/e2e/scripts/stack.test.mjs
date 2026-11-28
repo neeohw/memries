@@ -91,7 +91,7 @@ describe('renderConfig', () => {
 
   it('pins the throwaway credentials rather than reading a developer\'s', () => {
     const yaml = renderConfig('http://localhost:18080');
-    assert.match(yaml, /bootstrap_password: "password"/);
+    assert.match(yaml, /auth:\n {2}mode: proxy/);
     assert.match(yaml, /session_key: "[A-Za-z0-9+/=]+"/);
     // One admin per Playwright worker, in sync with owners.mjs.
     for (const who of ['admin', 'worker-1', 'worker-2', 'worker-3']) {

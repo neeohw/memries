@@ -1,65 +1,47 @@
-// Package auth owns the cookie session and local password sign-in (ADR 0016).
+// Package auth decides who is asking, and nothing else.
 //
-// There is no identity provider. Memries is a single-household photo manager
-// on a 2GB board, and a separate OIDC container would cost more memory than
-// the application it authenticates for while only ever holding one static
-// password.
+// Memries authenticates nobody. There is no password here, no session, no
+// cookie and no sign-in form. `auth.mode` says where identity comes from
+// instead (ADR 0032):
+//
+//   - "proxy": a forward-auth proxy in front — tinyauth on the box this was
+//     built for — asserts it in request headers, which this package reads.
+//     That makes the deployment part of the security model: a header is an
+//     identity only because nothing but the proxy can set one.
+//   - "none": nobody is authenticated and nobody is told apart. Every request
+//     is `auth.default_email`, who is an admin, and headers are ignored
+//     outright so nothing can sway which account owns an album.
+//
+// Authorization that remains is one bit: whether the asserted email is in
+// `admins.emails`, which is what may manage folders and start a scan. In
+// "none" mode that is everyone, because there is only one person.
 package auth
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/gob"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
-	"mime"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
-	"time"
-
-	"github.com/gorilla/sessions"
+	"sync"
 
 	"github.com/memries/memries/internal/config"
 	"github.com/memries/memries/internal/db"
 )
 
-const sessionName = "memries"
-
-// maxCredentialBytes caps the request body. A password is run through argon2id
-// at 19MiB a go, so an unbounded one would be a cheap way to spend the host's
-// memory and CPU.
-const maxCredentialBytes = 4 << 10
-
-// maxPasswordBytes bounds what reaches the hash function, for the same reason.
-const maxPasswordBytes = 1024
-
-// concurrentVerifications bounds how many password hashes may be computed at
-// once. Each costs 19MiB, so without this a handful of simultaneous attempts
-// would push the process past its memory limit.
-const concurrentVerifications = 2
-
 type ctxKey int
 
-const userKey ctxKey = 1
+const identityKey ctxKey = 1
 
-type SessionUser struct {
-	Key   string
-	Email string
-	Name  string
-}
-
-// localeReader is the slice of the catalog the locale endpoints need.
-type localeReader interface {
-	SetUserLocale(ctx context.Context, key, locale string) error
-}
-
-func init() {
-	gob.Register(&SessionUser{})
+// Identity is who the proxy says is asking.
+type Identity struct {
+	// Key is the catalog's stable id for them, derived from Email.
+	Key   string `json:"-"`
+	Email string `json:"email"`
+	Name  string `json:"name,omitempty"`
 }
 
 // UserStore is the slice of the catalog this package needs. Narrowing it keeps
@@ -67,248 +49,209 @@ func init() {
 type UserStore interface {
 	GetUserByEmail(ctx context.Context, email string) (*db.User, error)
 	UpsertUserByEmail(ctx context.Context, email, name string) (*db.User, error)
-	SetPasswordHash(ctx context.Context, key, hash string) error
 	SetUserLocale(ctx context.Context, key, locale string) error
 }
 
 type Auth struct {
-	cfg   *config.Config
-	store *sessions.CookieStore
-	db    UserStore
-	log   *slog.Logger
+	cfg *config.Config
+	db  UserStore
+	log *slog.Logger
 
-	byAddr  *limiter
-	byLogin *limiter
-	// verifying is a counting semaphore, not a lock: see
-	// concurrentVerifications.
-	verifying chan struct{}
+	// trusted is the parsed form of auth.trusted_proxy_ips. Empty means any
+	// peer may assert an identity, which is correct when only the proxy can
+	// reach the server.
+	trusted []*net.IPNet
+
+	// known caches the catalog row per email, so an identity is upserted once
+	// per process rather than once per request. A household is small; this is
+	// bounded by the number of people who have ever signed in since start-up.
+	mu    sync.Mutex
+	known map[string]*db.User
 }
 
 func New(cfg *config.Config, store UserStore, log *slog.Logger) (*Auth, error) {
-	key, err := base64.StdEncoding.DecodeString(cfg.Server.SessionKey)
-	if err != nil || len(key) < 32 {
-		return nil, errors.New("MEMRIES_SESSION_KEY must be base64-encoded, at least 32 bytes")
-	}
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	cookies := sessions.NewCookieStore(key)
-	cookies.Options = &sessions.Options{
-		Path:     "/",
-		MaxAge:   60 * 60 * 24 * 30,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		// Only promise Secure when the deployment is actually https; setting it
-		// on a plain-http LAN install would make the cookie unusable.
-		Secure: strings.HasPrefix(strings.ToLower(cfg.Server.PublicURL), "https://"),
+	nets, err := parseTrusted(cfg.Auth.TrustedProxyIPs)
+	if err != nil {
+		return nil, err
+	}
+	switch cfg.Auth.Mode {
+	case config.AuthModeProxy, config.AuthModeNone:
+	default:
+		// config.validate refuses this too; here so a caller that builds a
+		// Config by hand cannot end up trusting headers it never opted into.
+		return nil, errors.New("auth.mode must be " + config.AuthModeProxy +
+			" or " + config.AuthModeNone)
 	}
 	return &Auth{
-		cfg:       cfg,
-		store:     cookies,
-		db:        store,
-		log:       log,
-		byAddr:    newLimiter(loginBurst, loginRefill),
-		byLogin:   newLimiter(loginBurst, loginRefill),
-		verifying: make(chan struct{}, concurrentVerifications),
+		cfg:     cfg,
+		db:      store,
+		log:     log,
+		trusted: nets,
+		known:   map[string]*db.User{},
 	}, nil
 }
 
-// Bootstrap gives the configured admin addresses a password from
-// MEMRIES_BOOTSTRAP_PASSWORD, so a fresh install can be signed into.
-//
-// It only ever fills an empty password. Re-applying the variable on every
-// restart would silently undo a password change, and leaving the variable set
-// is the normal case for a Compose or systemd unit.
-func (a *Auth) Bootstrap(ctx context.Context) error {
-	if a.cfg.Admins.BootstrapPassword == "" {
-		a.warnIfNobodyCanSignIn(ctx)
-		return nil
-	}
-	if len(a.cfg.Admins.Emails) == 0 {
-		return errors.New("MEMRIES_BOOTSTRAP_PASSWORD is set but MEMRIES_ADMIN_EMAILS is empty, so there is no account to apply it to")
-	}
-	if len(a.cfg.Admins.BootstrapPassword) > maxPasswordBytes {
-		return fmt.Errorf("MEMRIES_BOOTSTRAP_PASSWORD must be at most %d bytes", maxPasswordBytes)
-	}
-	for _, email := range a.cfg.Admins.Emails {
-		user, err := a.db.UpsertUserByEmail(ctx, email, "")
-		if err != nil {
-			return fmt.Errorf("bootstrap %s: %w", email, err)
-		}
-		if user.PasswordHash != "" {
+func parseTrusted(values []string) ([]*net.IPNet, error) {
+	nets := make([]*net.IPNet, 0, len(values))
+	for _, v := range values {
+		if _, n, err := net.ParseCIDR(v); err == nil {
+			nets = append(nets, n)
 			continue
 		}
-		hash, err := HashPassword(a.cfg.Admins.BootstrapPassword)
-		if err != nil {
-			return fmt.Errorf("bootstrap %s: %w", email, err)
+		ip := net.ParseIP(v)
+		if ip == nil {
+			return nil, errors.New("auth.trusted_proxy_ips: " + v + " is neither an IP nor a CIDR")
 		}
-		if err := a.db.SetPasswordHash(ctx, user.Key, hash); err != nil {
-			return fmt.Errorf("bootstrap %s: %w", email, err)
+		bits := 32
+		if ip.To4() == nil {
+			bits = 128
 		}
-		// Never log the password itself, only that one was applied.
-		a.log.Info("bootstrap password applied", "email", email)
+		nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
 	}
-	return nil
+	return nets, nil
 }
 
-// warnIfNobodyCanSignIn reports the one configuration that leaves a healthy
-// install nobody can get into: no bootstrap password, and no existing account
-// with a password either.
+// Middleware resolves the identity the proxy asserted, or refuses the request.
 //
-// Sign-in failures are deliberately uniform, so without this the operator sees
-// only "invalid login or password" and has nothing to go on. It warns rather
-// than failing, because an install whose passwords were set on an earlier run
-// is perfectly normal and must still start.
-func (a *Auth) warnIfNobodyCanSignIn(ctx context.Context) {
-	for _, email := range a.cfg.Admins.Emails {
-		user, err := a.db.GetUserByEmail(ctx, email)
-		if err != nil || user == nil {
-			continue
-		}
-		if user.PasswordHash != "" {
+// A missing header is a misconfiguration, not an anonymous visitor: the only
+// way a request arrives without one is that the proxy is not in front of this
+// server, or is not passing what it was asked to. Serving a photo library to
+// that request is the one mistake this package must not make, so it is a 401
+// with a line saying which header was expected.
+func (a *Auth) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.cfg.Auth.Mode == config.AuthModeNone {
+			// Headers are not read at all here. Honouring one would let a
+			// request choose which account owns the albums it creates, which
+			// is a distinction this mode does not otherwise have.
+			u, err := a.resolve(r.Context(), Identity{Email: a.cfg.Auth.DefaultEmail})
+			if err != nil {
+				a.log.Error("resolve the default identity", "err", err)
+				http.Error(w, "could not record who you are", http.StatusInternalServerError)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(WithIdentity(r.Context(), u)))
 			return
 		}
-	}
-	a.log.Warn("no account has a password, so sign-in cannot succeed; " +
-		"set MEMRIES_BOOTSTRAP_PASSWORD (with MEMRIES_ADMIN_EMAILS) and restart")
-}
-
-type credentials struct {
-	Login    string `json:"login"`
-	Password string `json:"password"`
-}
-
-// LoginHandler verifies a password and starts a session.
-//
-// Every failure answers with the same status and message. Distinguishing
-// "no such account" from "wrong password" would turn the form into an address
-// oracle, so the two paths are kept identical in wording and in cost.
-func (a *Auth) LoginHandler(w http.ResponseWriter, r *http.Request) {
-	creds, err := readCredentials(w, r)
-	if err != nil {
-		http.Error(w, "malformed credentials", http.StatusBadRequest)
-		return
-	}
-	login := strings.ToLower(strings.TrimSpace(creds.Login))
-	if login == "" || creds.Password == "" {
-		http.Error(w, "login and password are required", http.StatusBadRequest)
-		return
-	}
-	if len(creds.Password) > maxPasswordBytes {
-		http.Error(w, "password is too long", http.StatusBadRequest)
-		return
-	}
-
-	addr := clientAddr(r)
-	if ok, retry := a.byAddr.allow(addr); !ok {
-		a.tooMany(w, retry, "addr", addr)
-		return
-	}
-	if ok, retry := a.byLogin.allow(login); !ok {
-		a.tooMany(w, retry, "login", login)
-		return
-	}
-
-	user, err := a.authenticate(r.Context(), login, creds.Password)
-	if err != nil {
-		// Logged without the password, and at info: a wrong password is an
-		// expected event, not a fault.
-		a.log.Info("login rejected", "login", login, "addr", addr, "reason", err)
-		http.Error(w, "invalid login or password", http.StatusUnauthorized)
-		return
-	}
-
-	// The attempt succeeded, so the earlier typos that led here should not
-	// leave this person or this address throttled.
-	a.byAddr.reset(addr)
-	a.byLogin.reset(login)
-
-	sess, _ := a.store.Get(r, sessionName)
-	// Replace the whole value map rather than merging, so nothing from a prior
-	// session survives into this one.
-	sess.Values = map[any]any{
-		"user": &SessionUser{Key: user.Key, Email: user.Email, Name: user.Name},
-	}
-	if err := sess.Save(r, w); err != nil {
-		http.Error(w, "session save", http.StatusInternalServerError)
-		return
-	}
-	a.log.Info("login accepted", "login", login, "addr", addr)
-	a.writeUser(r.Context(), w, &SessionUser{Key: user.Key, Email: user.Email, Name: user.Name})
-}
-
-// authenticate resolves and checks the credentials, spending the same work
-// whether or not the account exists.
-func (a *Auth) authenticate(ctx context.Context, login, password string) (*db.User, error) {
-	a.verifying <- struct{}{}
-	defer func() { <-a.verifying }()
-
-	user, err := a.db.GetUserByEmail(ctx, login)
-	if err != nil && !errors.Is(err, db.ErrNotFound) {
-		return nil, fmt.Errorf("lookup: %w", err)
-	}
-	if user == nil || user.PasswordHash == "" {
-		// No stored hash to compare against. Spend the work anyway so the
-		// response time does not reveal that.
-		BurnPassword(password)
-		return nil, errors.New("no password set for this login")
-	}
-	if err := VerifyPassword(user.PasswordHash, password); err != nil {
-		if !errors.Is(err, ErrPasswordMismatch) {
-			// The stored hash is unusable. That is an operator problem, but the
-			// client still only learns that sign-in failed.
-			a.log.Error("stored password hash is unusable", "login", login, "err", err)
+		if !a.peerAllowed(r) {
+			a.log.Warn("identity headers from an untrusted peer",
+				"remote", r.RemoteAddr, "path", r.URL.Path)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
 		}
+		id, ok := a.identify(r)
+		if !ok {
+			http.Error(w, "no identity on this request: expected the "+
+				a.cfg.Auth.HeaderEmail+" header from the authenticating proxy",
+				http.StatusUnauthorized)
+			return
+		}
+		u, err := a.resolve(r.Context(), id)
+		if err != nil {
+			a.log.Error("resolve identity", "email", id.Email, "err", err)
+			http.Error(w, "could not record who you are", http.StatusInternalServerError)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(WithIdentity(r.Context(), u)))
+	})
+}
+
+func (a *Auth) peerAllowed(r *http.Request) bool {
+	if len(a.trusted) == 0 {
+		return true
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	for _, n := range a.trusted {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// identify reads the asserted identity out of the request headers.
+//
+// The email is what the catalog keys on and what admins.emails is matched
+// against. A proxy that has a username but no email for someone still gets
+// them in: the username stands in, so a tinyauth instance configured without
+// addresses is usable rather than locked out.
+func (a *Auth) identify(r *http.Request) (Identity, bool) {
+	email := strings.ToLower(strings.TrimSpace(r.Header.Get(a.cfg.Auth.HeaderEmail)))
+	user := strings.TrimSpace(r.Header.Get(a.cfg.Auth.HeaderUser))
+	name := strings.TrimSpace(r.Header.Get(a.cfg.Auth.HeaderName))
+	if email == "" {
+		email = strings.ToLower(user)
+	}
+	if email == "" {
+		return Identity{}, false
+	}
+	if name == "" {
+		name = user
+	}
+	return Identity{Email: email, Name: name}, true
+}
+
+// resolve turns an asserted identity into the catalog row that owns albums and
+// holds the chosen language, creating it the first time someone appears.
+func (a *Auth) resolve(ctx context.Context, id Identity) (*Identity, error) {
+	a.mu.Lock()
+	cached := a.known[id.Email]
+	a.mu.Unlock()
+	if cached != nil {
+		return &Identity{Key: cached.Key, Email: id.Email, Name: id.Name}, nil
+	}
+
+	u, err := a.db.UpsertUserByEmail(ctx, id.Email, id.Name)
+	if err != nil {
 		return nil, err
 	}
-	return user, nil
+	a.mu.Lock()
+	a.known[id.Email] = u
+	a.mu.Unlock()
+	a.log.Info("first request from an identity", "email", id.Email, "admin", a.cfg.IsAdmin(id.Email))
+	return &Identity{Key: u.Key, Email: id.Email, Name: id.Name}, nil
 }
 
-func (a *Auth) tooMany(w http.ResponseWriter, retry time.Duration, field, value string) {
-	seconds := int(retry.Seconds())
-	if seconds < 1 {
-		seconds = 1
-	}
-	a.log.Warn("login throttled", field, value, "retry_after_s", seconds)
-	w.Header().Set("Retry-After", strconv.Itoa(seconds))
-	http.Error(w, "too many sign-in attempts, try again later", http.StatusTooManyRequests)
+func IdentityFromContext(ctx context.Context) (*Identity, bool) {
+	id, ok := ctx.Value(identityKey).(*Identity)
+	return id, ok && id != nil
 }
 
-// LogoutHandler drops the session cookie.
-func (a *Auth) LogoutHandler(w http.ResponseWriter, r *http.Request) {
-	sess, _ := a.store.Get(r, sessionName)
-	sess.Values = map[any]any{}
-	sess.Options.MaxAge = -1
-	if err := sess.Save(r, w); err != nil {
-		http.Error(w, "session save", http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+func WithIdentity(ctx context.Context, id *Identity) context.Context {
+	return context.WithValue(ctx, identityKey, id)
 }
 
+// MeHandler answers who the proxy says this is, whether they are an admin, and
+// where to send them to sign out.
 func (a *Auth) MeHandler(w http.ResponseWriter, r *http.Request) {
-	u, ok := UserFromContext(r.Context())
+	id, ok := IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	a.writeUser(r.Context(), w, u)
-}
-
-func (a *Auth) writeUser(ctx context.Context, w http.ResponseWriter, u *SessionUser) {
-	// The stored locale is read fresh rather than kept in the session: a
-	// change made in one tab should reach the next request in another, and
-	// the session cookie would hold a stale copy until sign-out.
+	// The stored locale is read fresh rather than cached with the row: a
+	// change made in one tab should reach the next request in another.
 	locale := ""
-	if stored, err := a.db.GetUserByEmail(ctx, u.Email); err == nil && stored != nil {
+	if stored, err := a.db.GetUserByEmail(r.Context(), id.Email); err == nil && stored != nil {
 		locale = stored.Locale
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
-		*SessionUser
-		Admin  bool   `json:"admin"`
-		Locale string `json:"locale"`
-	}{u, a.cfg.IsAdmin(u.Email), locale})
+		*Identity
+		Admin     bool   `json:"admin"`
+		Locale    string `json:"locale"`
+		LogoutURL string `json:"logout_url,omitempty"`
+	}{id, a.cfg.IsAdmin(id.Email), locale, a.cfg.Auth.LogoutURL})
 }
 
 // SetLocaleHandler records the reader's interface language.
@@ -316,7 +259,7 @@ func (a *Auth) writeUser(ctx context.Context, w http.ResponseWriter, u *SessionU
 // An empty locale is legal and means "follow the browser", which is how a
 // reader undoes a choice rather than having to pick their own language back.
 func (a *Auth) SetLocaleHandler(w http.ResponseWriter, r *http.Request) {
-	u, ok := UserFromContext(r.Context())
+	id, ok := IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -333,68 +276,10 @@ func (a *Auth) SetLocaleHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported locale", http.StatusBadRequest)
 		return
 	}
-	if err := a.db.SetUserLocale(r.Context(), u.Key, body.Locale); err != nil {
+	if err := a.db.SetUserLocale(r.Context(), id.Key, body.Locale); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"locale": body.Locale})
-}
-
-func (a *Auth) Middleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sess, _ := a.store.Get(r, sessionName)
-		u, _ := sess.Values["user"].(*SessionUser)
-		if u == nil || u.Key == "" {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		ctx := context.WithValue(r.Context(), userKey, u)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-func UserFromContext(ctx context.Context) (*SessionUser, bool) {
-	u, ok := ctx.Value(userKey).(*SessionUser)
-	return u, ok && u != nil
-}
-
-func WithUser(ctx context.Context, u *SessionUser) context.Context {
-	return context.WithValue(ctx, userKey, u)
-}
-
-// readCredentials accepts either a JSON body or a form post. The SPA sends
-// JSON; the form path keeps a plain HTML submit working, which is what the
-// browser falls back to with JavaScript disabled.
-func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxCredentialBytes)
-
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err == nil && mediaType == "application/json" {
-		var c credentials
-		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
-			return credentials{}, err
-		}
-		return c, nil
-	}
-	if err := r.ParseForm(); err != nil {
-		return credentials{}, err
-	}
-	return credentials{
-		Login:    r.PostFormValue("login"),
-		Password: r.PostFormValue("password"),
-	}, nil
-}
-
-// clientAddr is the rate-limiting key for a request's origin.
-//
-// chi's RealIP middleware has already rewritten RemoteAddr from
-// X-Forwarded-For, which a client could forge if the process were exposed
-// directly. It sits behind Caddy here, and the per-account limiter covers the
-// case where the per-address one is evaded.
-func clientAddr(r *http.Request) string {
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
-	}
-	return r.RemoteAddr
 }

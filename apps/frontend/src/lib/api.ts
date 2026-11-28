@@ -184,7 +184,7 @@ export function sourceBody(input: SourceInput): Record<string, unknown> {
  * Thrown when the server refuses a request for lack of a session.
  *
  * Sign-in is a screen in this app rather than a redirect to an identity
- * provider (ADR 0016), so an unauthorized response is a value the UI reacts to
+ * provider (ADR 0032), so an unauthorized response is a value the UI reacts to
  * instead of a navigation.
  */
 export class UnauthorizedError extends Error {
@@ -433,12 +433,19 @@ export async function removePhotoFromAlbum(albumId: string, photoId: string): Pr
   return mapAlbum((await res.json()) as ApiAlbumView);
 }
 
-function mapMe(body: { Email?: string; Name?: string; admin?: boolean; locale?: string }): Me {
+function mapMe(body: {
+  email?: string;
+  name?: string;
+  admin?: boolean;
+  locale?: string;
+  logout_url?: string;
+}): Me {
   return {
-    email: body.Email ?? '',
-    name: body.Name ?? '',
+    email: body.email ?? '',
+    name: body.name ?? '',
     admin: body.admin === true,
     locale: body.locale ?? '',
+    logoutUrl: body.logout_url ?? '',
   };
 }
 
@@ -461,54 +468,6 @@ export async function fetchMe(): Promise<Me> {
   return mapMe(await res.json());
 }
 
-/** Error text shown for any rejected sign-in, matching the server's refusal to
- * say whether it was the address or the password that was wrong. */
-export const SIGN_IN_FAILED = 'That login and password did not match.';
-
-/**
- * Signs in and returns the session's user.
- *
- * `/auth/login` sits outside `/api`, which the session middleware guards, so
- * this call deliberately does not go through `apiFetch`: a 401 here is a wrong
- * password to report in the form, not a lost session to recover from.
- */
-export async function signIn(login: string, password: string): Promise<Me> {
-  const res = await fetch(withBase('/auth/login'), {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ login, password }),
-  });
-  if (res.status === 401) {
-    throw new Error(SIGN_IN_FAILED);
-  }
-  if (res.status === 429) {
-    const seconds = Number(res.headers.get('Retry-After'));
-    throw new Error(
-      Number.isFinite(seconds) && seconds > 0
-        ? `Too many attempts. Try again in ${Math.ceil(seconds / 60)} minute(s).`
-        : 'Too many attempts. Try again later.',
-    );
-  }
-  if (!res.ok) {
-    throw new Error((await res.text()) || res.statusText);
-  }
-  return mapMe(await res.json());
-}
-
-export async function signOut(): Promise<void> {
-  const res = await fetch(withBase('/auth/logout'), { method: 'POST', credentials: 'include' });
-  if (!res.ok && res.status !== 401) {
-    throw new Error((await res.text()) || res.statusText);
-  }
-}
-
-/**
- * The folders, and the server roots they must sit under (ADR 0013).
- *
- * The roots travel with the list because the form that needs them is on this
- * page: a local folder is written relative to one of them.
- */
 export type SourceLibrary = { sources: Source[]; roots: string[] };
 
 export async function fetchSources(): Promise<SourceLibrary> {

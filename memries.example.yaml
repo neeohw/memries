@@ -13,7 +13,8 @@ server:
   # wrong value shows up as a blank page rather than a warning.
   public_url: http://localhost
   # 32 random bytes, base64. Generate with: openssl rand -base64 32
-  # Rotating it signs everyone out and means re-entering folder passwords.
+  # It seals the passwords of WebDAV folders. It signs no session — there is
+  # none — but rotating it still means re-entering every folder password.
   session_key: "replace-with-32-byte-random-base64"
 
 database:
@@ -37,14 +38,67 @@ library:
   # ~/.cache/memries/thumbs.
   cache: /data/cache
 
+# Who is asking.
+#
+# Memries authenticates nobody (ADR 0032). Either a forward-auth proxy in front
+# of it does — tinyauth, Authelia, oauth2-proxy — and passes the result in
+# request headers, or nobody does and everyone is the same admin. auth.mode
+# picks. docs/tinyauth.md has the proxy side, for nginx, Caddy and Traefik.
+auth:
+  # Required, with no default either way. Guessing "proxy" would refuse every
+  # request on a box that has no proxy; guessing "none" would serve a whole
+  # photo library to anything that can reach the port. Which of those this box
+  # is, is a thing only you know.
+  #
+  # "none" is what this file ships with, because it is what makes a fresh
+  # install work: nobody is authenticated and nobody is told apart. Every
+  # request is default_email below, and that person is an admin — so they can
+  # add folders and scan, because with one person there is nobody else to ask.
+  #
+  # READ THIS BEFORE THE BOX LEAVES YOUR DESK. There is no "signed out" in
+  # this mode: whoever can reach the port is already the admin, and can point
+  # a folder at anything under library.roots. It is fine for a single-user box
+  # on loopback or a network you trust, and wrong for anything reachable from
+  # further away. The server says so at warning level on every start, and
+  # names the listen address so you can tell which one you have.
+  mode: none
+
+  # Who that person is, with mode: none. It owns the albums and the chosen
+  # language. Defaults to memries@localhost.
+  # default_email: you@example.com
+
+  # --- mode: proxy ------------------------------------------------------
+  #
+  # A forward-auth proxy in front authenticates and asserts the identity in a
+  # request header. This is the mode to use for anything other people reach.
+  # docs/tinyauth.md has the proxy side, including the header stripping it
+  # needs to actually be safe.
+
+  # Optionally, which peers may assert an identity: IPs or CIDRs. A second line
+  # of defence behind "only the proxy can reach this", and worth setting when
+  # the server listens on anything but loopback.
+  # trusted_proxy_ips:
+  #   - 127.0.0.1
+  #   - 172.18.0.0/16
+
+  # The headers the proxy sets. These defaults are tinyauth's, and Authelia and
+  # oauth2-proxy use the same names.
+  # header_email: Remote-Email
+  # header_user: Remote-User
+  # header_name: Remote-Name
+
+  # Where the Account page's sign-out link goes. There is no session here to
+  # end, so this is the proxy's own logout address; left out, no link is shown
+  # rather than one that would not work.
+  # logout_url: https://auth.example.com/api/logout
+
 admins:
-  # Who may add, edit, remove and scan folders. Everyone else can only browse.
+  # Who may add, edit, remove and scan folders, and stop a scan. Everyone else
+  # can only browse. Matched against the email the proxy asserts, so these are
+  # the addresses as the proxy knows them. Ignored with auth.mode: none, where
+  # the one person there is is an admin.
   emails:
     - admin@example.com
-  # Gives those accounts a password on a fresh install (ADR 0016). It only
-  # ever fills an empty password, so leaving it here does not undo a later
-  # change. Remove it once the password has been set.
-  bootstrap_password: "password"
 
 # Originals backend. "local" is the only one Phase 1 ships; s3 lands in
 # phase 3 and its settings live under storage.s3.

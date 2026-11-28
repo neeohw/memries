@@ -121,7 +121,7 @@ func TestCreateSourceDefaultsOwnerAndRescans(t *testing.T) {
 }
 
 func withUserEmail(r *http.Request, email string) context.Context {
-	return auth.WithUser(r.Context(), &auth.SessionUser{Key: "k", Email: email})
+	return auth.WithIdentity(r.Context(), &auth.Identity{Key: "k", Email: email})
 }
 
 // A dry run must not start an index: the whole point is that pressing it has

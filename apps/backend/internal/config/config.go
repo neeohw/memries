@@ -9,6 +9,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,7 @@ type Config struct {
 	Server   Server   `yaml:"server"`
 	Database Database `yaml:"database"`
 	Library  Library  `yaml:"library"`
+	Auth     Auth     `yaml:"auth"`
 	Admins   Admins   `yaml:"admins"`
 	Storage  Storage  `yaml:"storage"`
 
@@ -45,8 +47,9 @@ type Server struct {
 	// PublicURL is the origin browsers reach this server on. It is the CORS
 	// allow-list, so a wrong value shows up as a blank page, not a warning.
 	PublicURL string `yaml:"public_url"`
-	// SessionKey signs session cookies: 32 bytes, base64. Rotating it signs
-	// everyone out and means re-entering folder passwords (ADR 0013).
+	// SessionKey derives the key that seals folder passwords: 32 bytes,
+	// base64. It no longer signs a session — there is none — but rotating it
+	// still means re-entering every folder password (ADR 0013).
 	SessionKey string `yaml:"session_key"`
 	// E2E relaxes a check for the Playwright suite. Never set in production.
 	E2E bool `yaml:"e2e"`
@@ -69,13 +72,56 @@ type Library struct {
 	Cache string `yaml:"cache"`
 }
 
+// Auth is how the server learns who is asking.
+//
+// Memries authenticates nobody. A forward-auth proxy in front of it does, and
+// passes the result in request headers (ADR 0032). Everything here describes
+// that arrangement.
+// AuthModeProxy reads the identity from headers a forward-auth proxy set.
+// AuthModeNone authenticates nobody at all: every request is the same person,
+// and that person is an admin.
+const (
+	AuthModeProxy = "proxy"
+	AuthModeNone  = "none"
+)
+
+type Auth struct {
+	// Mode is "proxy" or "none". It has no default and the server refuses to
+	// start without it.
+	//
+	// Not a default either way on purpose. Guessing "proxy" would refuse every
+	// request on a box that has no proxy, with no clue why; guessing "none"
+	// would serve a whole photo library to anything that could reach the port.
+	// Which of those a deployment is, is a thing only the deployment knows.
+	Mode string `yaml:"mode"`
+	// DefaultEmail is who everybody is when Mode is "none". It owns the
+	// albums and the chosen language, and it is an admin.
+	DefaultEmail string `yaml:"default_email"`
+	// TrustedProxy is the old name for Mode: "proxy". Kept so a file written
+	// against it still loads, and reported as the setting to replace.
+	TrustedProxy bool `yaml:"trusted_proxy"`
+	// TrustedProxyIPs optionally restricts which peers may assert an
+	// identity, as IPs or CIDRs. Empty means any peer that can reach the
+	// server, which is the right answer when only the proxy can.
+	TrustedProxyIPs []string `yaml:"trusted_proxy_ips"`
+	// HeaderEmail carries the signed-in person's email. It is the identity
+	// Memries keys on and what admins.emails is matched against.
+	HeaderEmail string `yaml:"header_email"`
+	// HeaderUser is the username, used when the proxy has no email to give.
+	HeaderUser string `yaml:"header_user"`
+	// HeaderName is an optional display name.
+	HeaderName string `yaml:"header_name"`
+	// LogoutURL is where the Account page's sign-out link goes. Signing out
+	// is the proxy's business — there is no session here to end — so this is
+	// tinyauth's own logout address, and the link is left out when it is
+	// empty rather than offering something that would not work.
+	LogoutURL string `yaml:"logout_url"`
+}
+
 type Admins struct {
-	// Emails may manage folders. Lowercased on load.
+	// Emails may manage folders and start a scan. Lowercased on load, and
+	// matched against the email the proxy asserts (ADR 0032).
 	Emails []string `yaml:"emails"`
-	// BootstrapPassword gives those accounts a password on a fresh install
-	// (ADR 0016). It only ever fills an empty one, so leaving it in the file
-	// does not undo a later password change.
-	BootstrapPassword string `yaml:"bootstrap_password"`
 }
 
 // Storage is the originals backend. Local is the only one Phase 1 ships;
@@ -94,7 +140,13 @@ type S3 struct {
 }
 
 // IsAdmin reports whether email may manage folders.
+//
+// With no authentication there is nobody to tell apart, so the one person
+// there is has to be able to add the folder their photos are in (ADR 0032).
 func (c *Config) IsAdmin(email string) bool {
+	if c.Auth.Mode == AuthModeNone {
+		return true
+	}
 	e := strings.ToLower(strings.TrimSpace(email))
 	if e == "" {
 		return false
@@ -173,6 +225,31 @@ func (c *Config) applyDefaults() {
 	if c.Storage.S3.Region == "" {
 		c.Storage.S3.Region = "us-east-1"
 	}
+	// tinyauth's forward-auth names, which Authelia and oauth2-proxy also use
+	// (ADR 0032).
+	if c.Auth.HeaderEmail == "" {
+		c.Auth.HeaderEmail = "Remote-Email"
+	}
+	if c.Auth.HeaderUser == "" {
+		c.Auth.HeaderUser = "Remote-User"
+	}
+	if c.Auth.HeaderName == "" {
+		c.Auth.HeaderName = "Remote-Name"
+	}
+	if c.Auth.Mode == "" && c.Auth.TrustedProxy {
+		c.Auth.Mode = AuthModeProxy
+	}
+	c.Auth.Mode = strings.ToLower(strings.TrimSpace(c.Auth.Mode))
+	if c.Auth.DefaultEmail = strings.ToLower(strings.TrimSpace(c.Auth.DefaultEmail)); c.Auth.DefaultEmail == "" {
+		c.Auth.DefaultEmail = "memries@localhost"
+	}
+	ips := make([]string, 0, len(c.Auth.TrustedProxyIPs))
+	for _, v := range c.Auth.TrustedProxyIPs {
+		if v = strings.TrimSpace(v); v != "" {
+			ips = append(ips, v)
+		}
+	}
+	c.Auth.TrustedProxyIPs = ips
 	roots := make([]string, 0, len(c.Library.Roots))
 	for _, r := range c.Library.Roots {
 		if r = strings.TrimSpace(r); r != "" {
@@ -212,6 +289,29 @@ func (c *Config) validate() error {
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("missing required setting(s): %s", strings.Join(missing, ", "))
+	}
+	// Refused rather than defaulted either way: see Auth.Mode. The message
+	// spells out both answers, because whoever reads it is deciding between
+	// them (ADR 0032).
+	switch c.Auth.Mode {
+	case AuthModeProxy, AuthModeNone:
+	case "":
+		return errors.New("auth.mode is not set: Memries authenticates nobody itself. " +
+			"Set auth.mode: proxy to take the identity from a forward-auth proxy in front of it " +
+			"(see docs/tinyauth.md), or auth.mode: none to run with no authentication at all, " +
+			"where everyone who can reach the server is the same admin")
+	default:
+		return fmt.Errorf("auth.mode: %q is not a mode; use %q or %q",
+			c.Auth.Mode, AuthModeProxy, AuthModeNone)
+	}
+	for _, v := range c.Auth.TrustedProxyIPs {
+		if _, _, err := net.ParseCIDR(v); err == nil {
+			continue
+		}
+		if net.ParseIP(v) != nil {
+			continue
+		}
+		return fmt.Errorf("auth.trusted_proxy_ips: %q is neither an IP nor a CIDR", v)
 	}
 	switch c.Database.Driver {
 	case "sqlite", "postgres":

@@ -33,7 +33,8 @@ read, commented, diffed and backed up.
 server:   { addr, public_url, session_key, e2e }
 database: { driver, dsn }
 library:  { roots: [...], cache }
-admins:   { emails: [...], bootstrap_password }
+auth:     { trusted_proxy, trusted_proxy_ips, header_*, logout_url }
+admins:   { emails: [...] }
 storage:  { backend, s3: {...} }
 ```
 
@@ -96,7 +97,7 @@ carries the port that run leased, so `scripts/stack.mjs` writes
 bootstrap password and admin list are pinned in that template for the same
 reason they were pinned in the Compose file before: a developer's own
 credentials must never reach a disposable stack
-([0012](0012-e2e-one-suite-two-profiles.md), [0016](0016-local-password-auth.md)).
+([0012](0012-e2e-one-suite-two-profiles.md), [0032](0032-identity-from-a-forward-auth-proxy.md)).
 
 The suite's own `MEMRIES_E2E_*` variables stay. They configure the test
 harness — which origin to drive, which feature to run — not the server.

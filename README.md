@@ -16,7 +16,7 @@ Phase 1 (MVP) running:
 - [x] Pluggable storage interface (local FS impl; S3 in Phase 3)
 - [x] SQL schema with embedded migrations (photos, users, albums, sources, index runs)
 - [x] Photo indexer CLI (EXIF, sha256 dedup, 3-tier thumbs)
-- [x] Local password sign-in (argon2id) with a cookie session
+- [x] Identity from a forward-auth proxy; no sign-in in Memries itself
 - [x] Timeline + photos API
 - [x] React timeline UI: virtual scroll, granularity toggle, lightbox
 - [x] Browser-started indexing job + splash progress
@@ -36,9 +36,9 @@ Prereqs: Docker Desktop (Compose v2), `openssl`.
 cp memries.example.yaml memries.yaml
 chmod 600 memries.yaml
 
-# Fill in the two secrets it ships with placeholders for:
+# Fill in the one secret it ships with a placeholder for. It seals WebDAV
+# folder passwords; it signs no session, because there is none.
 openssl rand -base64 32    # -> server.session_key
-openssl rand -base64 12    # -> admins.bootstrap_password
 
 # Drop photos into ./data/photos/... and add it as a folder
 mkdir -p data/photos
@@ -51,12 +51,26 @@ docker compose build
 docker compose up -d
 ```
 
-Open http://localhost and sign in as the address in `admins.emails` with the
-`bootstrap_password` you generated. That password gives every admin account a
-password on a fresh install and only ever fills an *empty* one, so it is safe
-to leave in the file ([ADR 0016](docs/adr/0016-local-password-auth.md)). After
-login the splash indexes the configured **folders** and then loads photos from
-`/api/photos`.
+There is no sign-in. **Memries authenticates nobody** — `auth.mode` says who
+does instead, and it has no default, so the server refuses to start until the
+file picks one
+([ADR 0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md)):
+
+- **`mode: none`** — no authentication at all. Everyone who can reach the
+  server is the same person, and that person is an admin. This is what
+  `memries.example.yaml` ships with, so the quick start works; the server warns
+  about it on every start, because there is no "signed out". Note that Compose
+  publishes Caddy on `:80` on **all** interfaces, so on a shared network this
+  is open to it — switch to `proxy`, or publish on `127.0.0.1:80` instead.
+- **`mode: proxy`** — a forward-auth proxy in front authenticates and Memries
+  reads who it says is asking from a request header.
+  [docs/tinyauth.md](docs/tinyauth.md) has that side, for nginx, Caddy and
+  Traefik, plus three curl commands that tell you whether it is actually safe.
+
+Open http://localhost. Nothing indexes on its own: an admin — an address in
+`admins.emails` — adds a **folder** and presses **Scan now** on the Folders
+page, which is also where the scan reports itself
+([ADR 0004](docs/adr/0004-cursor-paginated-photos.md)).
 
 ### Configuration
 
@@ -78,7 +92,10 @@ that last path, so the container needs no flag.
 | `library.roots` | Folders an admin may add photos from. The first is also where photos indexed before Folders existed are read from. |
 | `library.cache` | Where thumbnails are written. Optional — see below. |
 | `admins.emails` | Who may add, edit, remove and scan folders. Everyone else can only browse. |
-| `admins.bootstrap_password` | First-run password for those accounts. |
+| `auth.mode` | Required, no default. `none` for no authentication, `proxy` to take the identity from a forward-auth proxy. |
+| `auth.default_email` | Who everyone is with `mode: none`. Defaults to `memries@localhost`. |
+| `auth.trusted_proxy_ips` | Optional. Which peers may assert an identity, as IPs or CIDRs. |
+| `auth.logout_url` | Optional. The proxy's sign-out address, for the Account page's link. |
 
 It holds secrets, so it is gitignored and the server warns at startup if it is
 readable by anyone but its owner. A misspelled key is an error rather than a
@@ -134,7 +151,7 @@ To empty the catalog (photos, albums, index runs, users) and re-test folder **Sy
 make db-clear
 ```
 
-That deletes the SQLite catalog file (plus its `-wal` / `-shm` siblings) and restarts the API so the in-memory index job is dropped. Refresh the app; the splash re-indexes. It also removes the `users` rows, so the next start re-applies `BOOTSTRAP_PASSWORD` and you sign in again.
+That deletes the SQLite catalog file (plus its `-wal` / `-shm` siblings) and restarts the API so the in-memory index job is dropped. Nothing re-indexes on its own: press **Scan now** on the Folders page. It also removes the `users` rows, which are recreated the first time the proxy asserts each address again.
 
 `make down-wipe` is the heavier reset: it deletes Compose volumes. Photos and thumbs are bind mounts, so neither command touches `./data/photos` or `./data/cache`.
 
@@ -210,7 +227,7 @@ apps/backend/        Go server + indexer CLI (@memries/backend)
     exif             EXIF extraction
     thumb            thumbnail generation (256/512/1024)
     index            walker/indexer pipeline + HTTP job coordinator
-    auth             password hashing, sign-in, rate limiting, cookie session
+    auth             reads the identity the proxy asserted, and nothing else
     api              chi routes (timeline, photos, index, thumb, original)
 apps/frontend/       React + Vite + Tailwind (@memries/frontend)
   src/
@@ -237,9 +254,12 @@ Dockerfile.backend   turbo prune + Go image
 | backend   | `127.0.0.1:8080`        | Go API. Also owns the catalog file at `/data/db`    |
 | frontend  | `127.0.0.1:5173`        | Nginx serving built React. Behind caddy at `/`     |
 
-Three services, no database container and no identity provider: the catalog is a
-file ([ADR 0014](docs/adr/0014-pluggable-sql-store.md)) and sign-in is local
-([ADR 0016](docs/adr/0016-local-password-auth.md)).
+Three services and no database container: the catalog is a file
+([ADR 0014](docs/adr/0014-pluggable-sql-store.md)). Sign-in is not here at all
+— a forward-auth proxy in front does it
+([ADR 0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md)), and the
+Compose stack has none, so Caddy must pass `Remote-Email` for the dev stack to
+let you in.
 
 ### URL routes via Caddy `:80`
 
@@ -253,13 +273,10 @@ file ([ADR 0014](docs/adr/0014-pluggable-sql-store.md)) and sign-in is local
 - `/api/albums`   → list/create albums
 - `/api/albums/{id}` → one album plus its photos
 - `/api/albums/{id}/photos` → `POST` adds a photo; `DELETE /api/albums/{id}/photos/{photoId}` unmembers (does not delete the photo)
-- `POST /auth/login`  → backend, sets the cookie session. Takes `login` + `password` as JSON or as a form
-- `POST /auth/logout` → backend, expires the cookie
-
-Sign-in sits outside `/api` deliberately: the session middleware guards `/api`,
-and you cannot be asked for a session in order to get one. Failed sign-ins are
-rate limited per address *and* per account, and every failure answers with the
-same message so the form cannot be used to discover which addresses exist.
+There are no sign-in routes. The proxy in front authenticated before the
+request arrived, and every `/api/*` request carries the identity it asserted in
+`Remote-Email` ([ADR 0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md)).
+Rate limiting sign-in attempts is the proxy's job now, and tinyauth does it.
 
 ## Data model
 
@@ -341,9 +358,13 @@ library:
   roots:
     - ../../data/photos
   cache: ../../data/cache
+auth:
+  # A dev server on loopback with no proxy in front, so no authentication:
+  # every request is the same admin (ADR 0032).
+  mode: none
+  default_email: admin@example.com
 admins:
   emails: [admin@example.com]
-  bootstrap_password: "whatever you like"
 EOF
 go mod tidy
 go run ./cmd/server --config dev.yaml
@@ -442,8 +463,11 @@ all.
 
 An Apache equivalent ships beside it. Then edit `/etc/memries/config.yaml`:
 set `public_url` to the origin the browser uses, point `library.roots` at
-your photos, and change `admins.emails` and `bootstrap_password`. If the
-photos are on another disk, let the service reach it:
+your photos, and change `admins.emails`. The unit serves on `127.0.0.1`, so
+the web server in front is the only thing that can reach it — which is what
+makes `auth.trusted_proxy` safe to set
+([docs/tinyauth.md](docs/tinyauth.md)). If the photos are on another disk, let
+the service reach it:
 
 ```bash
 sudo systemctl edit memries     # [Service] / ReadWritePaths=/media/sdhc
@@ -458,13 +482,15 @@ the catalog and the thumbnail cache, both of which a scan rebuilds.
 - **`no configuration file at /etc/memries/config.yaml`** — copy `memries.example.yaml` to `memries.yaml`. Compose mounts it into the container at that path.
 - **`missing required setting(s): ...`** — the file is there but incomplete; the message names every one at once rather than one per restart.
 - **`field librarry not found in type config.Config`** — a misspelled key. Unknown keys are rejected rather than ignored, since this file is the only source of truth (ADR 0028).
-- **`level=ERROR msg="auth bootstrap"`** — `admins.bootstrap_password` is set but `admins.emails` is empty, so there is no account to apply it to.
-- **`session key must be base64-encoded, at least 32 bytes`** — regenerate with `openssl rand -base64 32`. Rotating it invalidates sessions and requires re-entering folder passwords.
-- **Sign-in says the login and password did not match, and you are sure they do** — bootstrap only fills an *empty* password, so a password set earlier still applies. `make db-clear` clears the users and re-applies the variable.
-- **`too many sign-in attempts`** — the per-address and per-account limiter allows eight attempts, then one more every 30 seconds. A successful sign-in clears it; so does restarting the backend, since the buckets are in memory.
+- **`auth.mode is not set`** — the server will not start until the file says where identity comes from. `none` for no authentication, `proxy` for a forward-auth proxy in front ([docs/tinyauth.md](docs/tinyauth.md)).
+- **`level=WARN msg="running with no authentication"`** — `auth.mode: none` is doing what it says. Check the `loopback_only` field in that line: `false` means anything that can reach the address is an admin.
+- **`MEMRIES_SESSION_KEY must be base64-encoded, at least 32 bytes`** — regenerate with `openssl rand -base64 32`. It seals folder passwords; rotating it means re-entering them.
+- **"Memries does not know who you are"** — the proxy is not passing the identity header. Check the `Remote-Email` lines in its config, and that it is not being stripped between the proxy and Memries.
+- **`level=WARN msg="listening beyond loopback with no trusted_proxy_ips set"`** — the server cannot tell a private container network from a LAN. Either bind to `127.0.0.1`, or list the proxy's address in `auth.trusted_proxy_ips`.
+- **`level=WARN msg="identity headers from an untrusted peer"`** — something that is not the proxy tried to assert an identity. If that was you testing, good; if it was not, the server is reachable by more than the proxy.
 - **`unknown flag --build`** — Two-step instead: `docker compose build && docker compose up -d`.
-- **The app shows the sign-in form instead of photos** — `/api/*` is session-only, and a 401 from `/api/me` is what renders the form. If it says it could not reach the server instead, the backend is down rather than the session being missing.
-- **Empty album after login** — the Owner has no folders yet. An admin adds one under the gear → **Folders** (or drop files into `data/photos/<signed-in-email>` before first login).
+- **"Memries does not know who you are" instead of photos** — a 401 from `/api/me`, which now means the proxy did not pass an identity rather than a missing session. If it says it could not reach the server instead, the backend is down.
+- **Empty library** — no folders yet. An admin adds one under the gear → **Folders** and presses **Scan now**.
 - **Broken featured photos / `/api/original/...` errors** — the timeline uses thumbs; the viewer falls back to a thumb if the original file is gone. Replacing or renaming the folder after a first import triggers another scan on refresh. Admins can also press **Scan now** on a folder. CLI fallback: `docker compose exec backend indexer`.
 
 ## Next phases

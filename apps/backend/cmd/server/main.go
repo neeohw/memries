@@ -5,9 +5,11 @@ import (
 	"errors"
 	"flag"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -67,9 +69,28 @@ func main() {
 		log.Error("auth", "err", err)
 		os.Exit(1)
 	}
-	if err := a.Bootstrap(ctx); err != nil {
-		log.Error("auth bootstrap", "err", err)
-		os.Exit(1)
+	switch cfg.Auth.Mode {
+	case config.AuthModeNone:
+		// Said on every start, at warning level, however the box is reached.
+		// It is what the operator asked for and it is also the one setting
+		// that gives a stranger the whole library, so it does not get to be
+		// quiet about it (ADR 0032).
+		log.Warn("running with no authentication: everyone who can reach this server is "+
+			cfg.Auth.DefaultEmail+" and is an admin",
+			"addr", cfg.Server.Addr, "loopback_only", loopbackOnly(cfg.Server.Addr))
+	default:
+		log.Info("identity comes from the authenticating proxy",
+			"header", cfg.Auth.HeaderEmail, "trusted_peers", len(cfg.Auth.TrustedProxyIPs),
+			"admins", len(cfg.Admins.Emails))
+		if len(cfg.Auth.TrustedProxyIPs) == 0 && !loopbackOnly(cfg.Server.Addr) {
+			// Not a refusal: a container listening on 0.0.0.0 whose only
+			// neighbour is the proxy is the normal deployment. But it is the
+			// one arrangement where a wrong answer is silent, so it is said
+			// out loud on every start (ADR 0032).
+			log.Warn("listening beyond loopback with no trusted_proxy_ips set: anything that can "+
+				"reach this address can claim to be anyone, so make sure only the proxy can",
+				"addr", cfg.Server.Addr)
+		}
 	}
 	// Said once, at startup, rather than once per clip during a scan: a
 	// library with no video runs fine without ffmpeg, so this is a warning
@@ -121,11 +142,8 @@ func main() {
 	}))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	// Sign-in is deliberately outside /api, which the session middleware
-	// guards: you cannot present a session to get one.
-	r.Post("/auth/login", a.LoginHandler)
-	r.Post("/auth/logout", a.LogoutHandler)
-
+	// No sign-in and no sign-out: the proxy in front did both before this
+	// server saw the request (ADR 0032).
 	r.Route("/api", func(r chi.Router) {
 		r.Use(a.Middleware)
 		r.Get("/me", a.MeHandler)
@@ -149,4 +167,24 @@ func main() {
 		log.Error("serve", "err", err)
 		os.Exit(1)
 	}
+}
+
+// loopbackOnly reports whether addr can only be reached from this machine.
+//
+// A bare port or 0.0.0.0 is every interface, which is fine behind a proxy and
+// wrong without one — the difference is what the warning above exists for.
+func loopbackOnly(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	host = strings.Trim(host, "[]")
+	if host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

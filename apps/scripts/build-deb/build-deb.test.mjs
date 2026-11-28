@@ -67,7 +67,13 @@ test('the shipped unit and web config agree with the layout', () => {
   const nginx = readFileSync(join(repoRoot, 'packaging', 'web', 'nginx.conf'), 'utf8');
   assert.match(nginx, /root \/usr\/share\/memries\/www;/);
   // /auth is outside /api on purpose, so it has to be proxied by name too.
-  assert.match(nginx, /\^\/\(api\|auth\)\//);
+  assert.match(nginx, /location \^~ \/api\//);
+  // Load-bearing, not cosmetic: Memries reads who is asking from these, so a
+  // config that forwards what the client sent lets a visitor name themselves
+  // (ADR 0032).
+  for (const header of ['Remote-Email', 'Remote-User', 'Remote-Name']) {
+    assert.match(nginx, new RegExp(`proxy_set_header ${header} ""`));
+  }
 
   const config = readFileSync(join(repoRoot, 'packaging', 'debian', 'config.yaml'), 'utf8');
   const port = nginx.match(/proxy_pass http:\/\/127\.0\.0\.1:(\d+);/)[1];
@@ -107,7 +113,10 @@ test('the sublocation snippet strips its prefix and serves both halves', () => {
   // a bare alias with no capture 404s every hashed file.
   assert.match(conf, /location ~ \^\/memries\/assets\/\(\.\+\)\$ \{[\s\S]*?alias \/usr\/share\/memries\/www\/assets\/\$1;/);
   // /auth is outside /api, so both are proxied.
-  assert.match(conf, /location ~ \^\/memries\/\(api\|auth\)\//);
+  assert.match(conf, /location \^~ \/memries\/api\//);
+  for (const header of ['Remote-Email', 'Remote-User', 'Remote-Name']) {
+    assert.match(conf, new RegExp(`proxy_set_header ${header} ""`));
+  }
   assert.match(conf, /rewrite \^\/memries\/\(\.\*\)\$ \/\$1 break;/);
   // Originals stream; buffering one to disk would stall every seek.
   assert.match(conf, /proxy_buffering off;/);
