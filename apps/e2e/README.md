@@ -26,7 +26,7 @@ pnpm --filter @memries/e2e test
 `make e2e-docker` plans the suite; `make e2e-docker-force` marks it `needs-run` so `/e2e-docker --force` can refresh last-runs.
 What the suite proves — and whether its last-run passed — is on the [main README](../../README.md#end-to-end-tests). `make e2e-last-runs` fails unless that last-run is green.
 
-Every account's password is `password`: the generated config pins `admins.bootstrap_password` to that literal so the suite's `signIn` has a known credential ([ADR 0016](../../docs/adr/0016-local-password-auth.md)).
+No account has a password. The suite plays the authenticating proxy: `signIn` sets `Remote-Email` on the browser context to its worker's owner, and the stack's Caddy passes it through ([ADR 0032](../../docs/adr/0032-identity-from-a-forward-auth-proxy.md)).
 
 Each parallel worker signs in as its own owner, so the workers cannot see or clear each other's data ([ADR 0012](../../docs/adr/0012-e2e-one-suite-two-profiles.md)). The accounts are listed in [`scripts/owners.mjs`](scripts/owners.mjs) and bootstrapped from `admins.emails` in the generated config; worker 0 is `admin@example.com`, so a one-worker run behaves exactly as before. Fixture JPEGs live in `apps/e2e/.work/photos/<owner>/`, one folder per account, and are all regenerated before every `stack:up`. Inside a scenario use `prepare-fixtures prepare-owner`, which rebuilds only the calling worker's folder.
 

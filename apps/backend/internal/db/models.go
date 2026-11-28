@@ -73,9 +73,11 @@ type User struct {
 	Email string `json:"email"`
 	Name  string `json:"name"`
 	Role  string `json:"role"`
-	// PasswordHash is an encoded argon2id hash (ADR 0016), empty when the user
-	// has no password yet. It is never serialised: no handler returns it, and
-	// `json:"-"` keeps it out of a response if one ever marshals a User.
+	// PasswordHash is vestigial. Memries holds no passwords — a forward-auth
+	// proxy authenticates, and this server reads who it says is asking
+	// (ADR 0032). The column stays until the schema is next edited in place,
+	// because dropping it means wiping the catalog (ADR 0020) and there is
+	// nothing to gain from making someone reindex a library for it.
 	PasswordHash string `json:"-"`
 	// Locale is 'en', 'nl', or empty to follow the browser (ADR 0021).
 	Locale    string    `json:"locale"`

@@ -21,7 +21,7 @@ Lightweight photo manager: date-scroll timeline, zoomed by year / month / week (
 In scope:
 
 - Timeline browse (virtual scroll, lightbox)
-- Local password sign-in, cookie session ([0016](docs/adr/0016-local-password-auth.md))
+- Identity from a forward-auth proxy, or nobody at all; no sign-in here ([0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md))
 - Indexer CLI (EXIF, sha256 dedup, 256 / 512 / 1024 thumbs; ffmpeg for video)
 - Admin-managed Sources, server-wide: a local path or WebDAV ([0013](docs/adr/0013-admin-managed-sources.md), [0020](docs/adr/0020-server-wide-library.md))
 - One shared library; favorites and Albums stay per reader ([0020](docs/adr/0020-server-wide-library.md))
@@ -53,7 +53,7 @@ Follow the README quick start (Compose + `memries.yaml`, the server's one config
 docker compose exec backend indexer
 ```
 
-Dev login is the first `admins.emails` entry plus `admins.bootstrap_password` from `memries.yaml` ([0016](docs/adr/0016-local-password-auth.md)). Troubleshooting and host ports are in the README.
+There is no sign-in. `auth.mode` is required and has no default: `none` runs with no authentication and makes everyone the same admin, `proxy` takes the email from a forward-auth proxy's header ([0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md), [docs/tinyauth.md](docs/tinyauth.md)). Troubleshooting and host ports are in the README.
 
 ## Seams
 

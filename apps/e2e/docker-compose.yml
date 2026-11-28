@@ -9,9 +9,9 @@ services:
     volumes:
       # Written per run by scripts/stack.mjs: the public URL depends on the
       # port this run leased, and the server reads one YAML file and nothing
-      # else (ADR 0028). The session key, bootstrap password and admin list
+      # else (ADR 0028). The session key and admin list
       # are pinned in there, so a developer's own secrets never reach this
-      # disposable stack (ADR 0012, ADR 0016).
+      # disposable stack (ADR 0012, ADR 0032).
       - ./.work/memries.yaml:/etc/memries/config.yaml:ro
       - ./.work/photos:/data/photos
       - ./.work/cache:/data/cache

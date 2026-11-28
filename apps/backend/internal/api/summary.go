@@ -15,7 +15,7 @@ import (
 // reaching a year twenty years back means pulling every photo in between —
 // which is the whole reason year view needed its own shape (ADR 0031).
 func (a *API) photoSummary(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

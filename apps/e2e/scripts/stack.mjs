@@ -33,8 +33,16 @@ export function renderConfig(publicUrl) {
 server:
   addr: ":8080"
   public_url: ${publicUrl}
+  # Seals folder passwords; it signs no session, because there is none.
   session_key: "${E2E_SESSION_KEY}"
   e2e: true
+
+# The suite plays the authenticating proxy: it sets Remote-Email itself and
+# Caddy passes it through (ADR 0032). That is fine for a throwaway stack on
+# loopback and is not a pattern to copy — a real deployment puts tinyauth in
+# front and makes sure nothing else can reach the server.
+auth:
+  mode: proxy
 
 database:
   driver: sqlite
@@ -51,7 +59,6 @@ admins:
     - worker-1@example.com
     - worker-2@example.com
     - worker-3@example.com
-  bootstrap_password: "password"
 `;
 }
 

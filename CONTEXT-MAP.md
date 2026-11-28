@@ -18,7 +18,7 @@ Stay in this repository. Do not read or edit parent directories.
 | [0013](docs/adr/0013-admin-managed-sources.md) | Admin-managed Sources (local path or WebDAV); keys `<source id>/<path>`; thumbs stay on local disk |
 | [0014](docs/adr/0014-pluggable-sql-store.md) | Relational catalog over `database/sql`: SQLite default, PostgreSQL optional; pure-Go drivers keep `CGO_ENABLED=0` |
 | [0015](docs/adr/0015-build-tagged-thumbnail-backend.md) | Thumbnail backend chosen by build tag: pure Go default, `-tags vips` (3.3x) for the device; chained ladder; atomic writes |
-| [0016](docs/adr/0016-local-password-auth.md) | Local password sign-in (argon2id, `POST /auth/login`), rate limited by address and by account; Dex and OIDC dropped |
+| [0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md) | Memries authenticates nobody. `auth.mode` is required with no default: `proxy` asserts the email in a header, `none` makes everyone one admin. `admins.emails` is the only authorization left, and `none` ignores it |
 | [0017](docs/adr/0017-date-scrubber.md) | Right-edge date scrubber over the full month histogram from `/api/timeline`; jumps page backwards; photo page size 50 → 500 |
 | [0018](docs/adr/0018-multi-select-and-batch-actions.md) | Hover multi-select + selection toolbar; batch favorite and batch album-add, all-or-nothing |
 | [0020](docs/adr/0020-server-wide-library.md) | One server-wide library: photos have no owner, favorites are a per-user table, albums stay owned; SMB and browsing removed; per-Source exclude regexes |
@@ -86,14 +86,14 @@ ACL today: every signed-in reader sees every Photo. What is scoped is `album.own
 ## HTTP (Caddy `:80`)
 
 - `/` → frontend
-- `POST /auth/login`, `POST /auth/logout` → backend. Outside `/api` on purpose: the session middleware guards `/api`, and you cannot present a session to get one ([0016](docs/adr/0016-local-password-auth.md))
+- No sign-in or sign-out routes: the proxy in front did both before the request arrived, and `/api/me` reports the identity it asserted ([0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md))
 - `/api/*` → backend + auth middleware: `GET /me`, `/timeline`, `/photos` (`year`, `month`, `local_from`, `local_to`, `favorite`, `q`), `/photos/{id}`, `/photos/{id}/favorite`, `PUT /photos/favorite` (batch), `/albums`, `/albums/{id}`, `/albums/{id}/photos`, `/thumb/{id}`, `/original/{id}`, `/index`, `/index/status`; admin only (`MEMRIES_ADMIN_EMAILS`): `/admin/sources` (GET, POST), `/admin/sources/{id}` (PUT, DELETE), `/admin/sources/{id}/scan`
 - `/healthz` on the backend only (not via Caddy today)
 
 ## Module map (`apps/backend/internal/`)
 
 - `config` — `MEMRIES_*` env
-- `auth` — password sign-in (argon2id), cookie session, login rate limiting, `/api/me`
+- `auth` — reads the identity a forward-auth proxy asserted in `Remote-Email`, upserts its row once, `/api/me`, `/api/me/locale` ([0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md))
 - `db` — connect, schema, users, photos/timeline AQL
 - `storage` — `Storage` + `local.go`, `webdav.go`
 - `sources` — Source catalog, validation, sealed passwords, composite read-only Storage, legacy folder migration
@@ -102,7 +102,7 @@ ACL today: every signed-in reader sees every Photo. What is scoped is `album.own
 
 ## Frontend
 
-- Cookie `credentials: "include"`; a 401 throws `UnauthorizedError`, and a 401 from `/api/me` is what makes `App` render `LoginScreen`
+- A 401 throws `UnauthorizedError`; from `/api/me` it means the proxy passed no identity, and the app says so rather than offering a form ([0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md))
 - Splash is a curtain over the library's first page and knows nothing about indexing; the Folders page starts, reports and stops a run, and `POST /api/index` and `/api/index/stop` are admin-only ([0004](docs/adr/0004-cursor-paginated-photos.md))
 - A resync skips any file whose size and mtime still match its row, before reading it; mtimes compare at the microsecond the catalog stores, not the nanosecond the disk reports. `indexer --force` is the only way past it ([0004](docs/adr/0004-cursor-paginated-photos.md))
 - A `complete` run reads as `not_started` only when the Source set changed since it ran; nothing probes the disk on a status read ([0004](docs/adr/0004-cursor-paginated-photos.md))
@@ -133,7 +133,7 @@ Migrations are embedded `.sql` under [internal/db/migrations](apps/backend/inter
 - The SQLite catalog is one file (`MEMRIES_DB_DSN`, bind-mounted at `/data/db`). `make db-clear` deletes it and its `-wal` / `-shm` siblings; photos and thumbs are untouched.
 - SQLite runs with `MaxOpenConns(1)` on purpose: catalog work is microseconds next to JPEG decoding, so serializing it removes every `SQLITE_BUSY` race. Index runs must keep write batches bounded.
 - A Photo key is normally the content hash (ADR 0005). When another Owner already holds that key, the indexer derives a distinct one, so identical bytes in two libraries stay two Photos.
-- Dev login: `admin@example.com` with `BOOTSTRAP_PASSWORD` from `.env`. Bootstrap only fills an *empty* password, so a changed password is not reset on restart ([0016](docs/adr/0016-local-password-auth.md)).
+- Dev login: whatever `Remote-Email` the proxy in front sends; `admin@example.com` to match the example `admins.emails`. No password exists ([0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md)).
 - Sign-in failures are uniform on purpose: wrong password, unknown address and "no password set" all return the same 401 body and spend the same time. Do not add a reason to that response.
 - `thumb.Generate` takes the original's `[]byte`, not an `io.Reader`: the indexer already holds them for the sha256, and a reader meant holding every frame twice.
 - Thumbs after the largest are resampled from the rung above, not from the full frame. Every step is a halving, so this is a speed win, not a quality tradeoff.

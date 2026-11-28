@@ -16,7 +16,7 @@ export const meQueryKey = ['me'] as const;
 export const sourcesQueryKey = ['admin', 'sources'] as const;
 
 /**
- * The signed-in user, and the app's auth gate (ADR 0016): a 401 here is what
+ * Who the proxy says is asking (ADR 0032): a 401 here is what
  * tells App to show the sign-in form.
  *
  * Retrying an unauthorized response is pointless — the answer will not change

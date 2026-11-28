@@ -16,9 +16,14 @@ func write(t *testing.T, body string) string {
 	return path
 }
 
+// Every fixture names a mode, because every config has to: Memries
+// authenticates nobody and refuses to start until the file says where identity
+// comes from (ADR 0032).
 const minimal = `
 server:
   session_key: "a2V5"
+auth:
+  mode: proxy
 database:
   dsn: /data/db/memries.db
 library:
@@ -33,7 +38,6 @@ admins:
   emails:
     - Admin@Example.com
     - ""
-  bootstrap_password: secret
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +81,8 @@ func TestLoadDefaultsTheCacheToThePlatformLocation(t *testing.T) {
 	c, err := Load(write(t, `
 server:
   session_key: "a2V5"
+auth:
+  mode: proxy
 database:
   dsn: /x.db
 library:
@@ -184,5 +190,133 @@ func TestWorldReadableNoticesLoosePermissions(t *testing.T) {
 	}
 	if WorldReadable(filepath.Join(t.TempDir(), "absent")) {
 		t.Error("a missing file is not a permissions problem")
+	}
+}
+
+// The one setting with no default in either direction. Defaulting it on would
+// serve a photo library to anything that could reach the port; defaulting it
+// off and carrying on would refuse every request with no clue why.
+func TestLoadRefusesWithoutAMode(t *testing.T) {
+	_, err := Load(write(t, `
+server:
+  session_key: "a2V5"
+database:
+  dsn: /data/db/memries.db
+library:
+  roots:
+    - /data/photos
+`))
+	if err == nil {
+		t.Fatal("want an error when auth.mode is absent")
+	}
+	// The message offers both answers, because whoever reads it is choosing.
+	for _, want := range []string{"auth.mode", "proxy", "none", "docs/tinyauth.md"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q, want it to mention %q", err, want)
+		}
+	}
+}
+
+func TestLoadDefaultsTheForwardAuthHeaders(t *testing.T) {
+	c, err := Load(write(t, minimal))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// tinyauth's names, which Authelia and oauth2-proxy also use.
+	if c.Auth.HeaderEmail != "Remote-Email" || c.Auth.HeaderUser != "Remote-User" {
+		t.Errorf("headers = %+v", c.Auth)
+	}
+}
+
+func TestLoadRejectsATrustedPeerThatIsNeitherIPNorCIDR(t *testing.T) {
+	_, err := Load(write(t, `
+server:
+  session_key: "a2V5"
+auth:
+  mode: proxy
+  trusted_proxy_ips:
+    - not-an-address
+database:
+  dsn: /x.db
+library:
+  roots: [/data/photos]
+`))
+	if err == nil || !strings.Contains(err.Error(), "trusted_proxy_ips") {
+		t.Fatalf("err = %v, want it to name the setting", err)
+	}
+}
+
+func TestLoadRejectsAModeItDoesNotHave(t *testing.T) {
+	_, err := Load(write(t, `
+server:
+  session_key: "a2V5"
+auth:
+  mode: ldap
+database:
+  dsn: /x.db
+library:
+  roots: [/data/photos]
+`))
+	if err == nil || !strings.Contains(err.Error(), "auth.mode") {
+		t.Fatalf("err = %v, want it to name the setting", err)
+	}
+}
+
+// With nobody authenticated there is nobody to tell apart, so the one person
+// there is has to be able to add the folder their photos are in.
+func TestWithoutAuthenticationEveryoneIsAnAdmin(t *testing.T) {
+	c, err := Load(write(t, `
+server:
+  session_key: "a2V5"
+auth:
+  mode: none
+database:
+  dsn: /x.db
+library:
+  roots: [/data/photos]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Auth.DefaultEmail != "memries@localhost" {
+		t.Errorf("default_email = %q", c.Auth.DefaultEmail)
+	}
+	if !c.IsAdmin(c.Auth.DefaultEmail) || !c.IsAdmin("anyone@example.com") {
+		t.Error("want everyone to be an admin with auth.mode: none")
+	}
+}
+
+// admins.emails still decides in proxy mode, which is the whole point of
+// having it.
+func TestWithAProxyOnlyTheListedAddressesAreAdmins(t *testing.T) {
+	c, err := Load(write(t, minimal+`
+admins:
+  emails: [admin@example.com]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.IsAdmin("admin@example.com") || c.IsAdmin("reader@example.com") {
+		t.Error("admins.emails is not deciding")
+	}
+}
+
+// The setting this replaced, so a file written against it still loads.
+func TestTrustedProxyStillMeansProxyMode(t *testing.T) {
+	c, err := Load(write(t, `
+server:
+  session_key: "a2V5"
+auth:
+  trusted_proxy: true
+database:
+  dsn: /x.db
+library:
+  roots: [/data/photos]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Auth.Mode != AuthModeProxy {
+		t.Errorf("mode = %q, want %q", c.Auth.Mode, AuthModeProxy)
 	}
 }

@@ -16,6 +16,9 @@ export const en = {
     loading: 'Loading',
     unreachableTitle: 'We could not reach the server',
     unreachableBody: 'Check that Memries is running, then retry.',
+    noIdentityTitle: 'Memries does not know who you are',
+    noIdentityBody:
+      'Sign-in happens in the proxy in front of Memries, and it did not pass your identity through. An admin can check that it is configured to.',
     retry: 'Try again',
   },
   nav: {
@@ -129,14 +132,6 @@ export const en = {
       one: '{count} memory',
       other: '{count} memories',
     },
-  },
-  signIn: {
-    heading: 'Sign in',
-    email: 'Email',
-    password: 'Password',
-    submit: 'Sign in',
-    submitting: 'Signing in…',
-    failed: 'Invalid login or password.',
   },
   indexing: {
     opening: 'Opening your library…',

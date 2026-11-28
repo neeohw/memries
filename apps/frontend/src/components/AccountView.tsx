@@ -15,14 +15,17 @@ export function AccountView({
   email,
   locale,
   onLocaleChange,
-  onSignOut,
+  logoutUrl,
   saving = false,
 }: {
   email: string;
   /** '' follows the browser. */
   locale: string;
   onLocaleChange: (next: string) => void;
-  onSignOut?: () => void;
+  /** The authenticating proxy's sign-out address, empty when it has none.
+   * There is no session here to end, so this is a link out rather than a
+   * button that would have nothing to do (ADR 0032). */
+  logoutUrl?: string;
   saving?: boolean;
 }) {
   const { t } = useI18n();
@@ -75,7 +78,7 @@ export function AccountView({
             </div>
           </section>
 
-          {onSignOut && (
+          {logoutUrl && (
             <section aria-labelledby="account-session" className="grid gap-2">
               <h2
                 id="account-session"
@@ -86,14 +89,13 @@ export function AccountView({
               <p className="text-sm text-ink">
                 {t('account.signedInAs')} <span className="font-medium text-plum">{email}</span>
               </p>
-              <button
-                type="button"
-                onClick={onSignOut}
+              <a
+                href={logoutUrl}
                 className="mt-1 inline-flex min-h-11 w-fit items-center gap-2 rounded-full bg-surface px-4 text-sm font-medium text-plum transition duration-200 hover:bg-surface/70"
               >
                 <SignOutIcon className="h-4 w-4" />
                 {t('app.signOut')}
-              </button>
+              </a>
             </section>
           )}
         </div>

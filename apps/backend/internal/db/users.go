@@ -71,16 +71,6 @@ func (s *Store) GetUserByEmail(ctx context.Context, email string) (*User, error)
 	return u, err
 }
 
-// SetPasswordHash stores an encoded argon2id hash (ADR 0016). The hash is
-// opaque here: this package never parses or compares it.
-func (s *Store) SetPasswordHash(ctx context.Context, key, hash string) error {
-	res, err := s.exec(ctx, `UPDATE users SET password_hash = ? WHERE key = ?`, hash, key)
-	if err != nil {
-		return err
-	}
-	return errIfNoRows(res)
-}
-
 // SupportedLocales are the interface languages, in menu order. Empty means
 // "follow the browser" and is not listed here (ADR 0021).
 var SupportedLocales = []string{"en", "nl"}

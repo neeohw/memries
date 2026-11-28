@@ -3,7 +3,11 @@
 }
 
 :80 {
-	@api path /api/* /auth/*
+	# No /auth/*: Memries has no sign-in routes. A real deployment puts a
+	# forward-auth proxy here and has it assert Remote-Email (ADR 0032,
+	# docs/tinyauth.md); this stack passes whatever the client sends, which is
+	# fine on loopback and is not a pattern to copy.
+	@api path /api/*
 	handle @api {
 		reverse_proxy backend:8080
 	}

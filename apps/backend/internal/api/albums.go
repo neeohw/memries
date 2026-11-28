@@ -23,7 +23,7 @@ func libraryStatus(err error) int {
 }
 
 func (a *API) albums(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -37,7 +37,7 @@ func (a *API) albums(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) createAlbum(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -69,7 +69,7 @@ func (a *API) createAlbum(w http.ResponseWriter, r *http.Request) {
 // deleteAlbums removes a selection of the reader's Albums. The Photos in them
 // are untouched — an Album groups the library, it does not own it.
 func (a *API) deleteAlbums(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -88,7 +88,7 @@ func (a *API) deleteAlbums(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) album(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -102,7 +102,7 @@ func (a *API) album(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) addAlbumPhoto(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -144,7 +144,7 @@ func (a *API) addAlbumPhoto(w http.ResponseWriter, r *http.Request) {
 // The store scopes the update to the Owner, so a foreign id changes nothing
 // and comes back as 403 rather than a partial success.
 func (a *API) setFavorites(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -174,7 +174,7 @@ func (a *API) setFavorites(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) removeAlbumPhoto(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -188,7 +188,7 @@ func (a *API) removeAlbumPhoto(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) setFavorite(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -209,7 +209,7 @@ func (a *API) setFavorite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) e2eReset(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.UserFromContext(r.Context())
+	u, ok := auth.IdentityFromContext(r.Context())
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

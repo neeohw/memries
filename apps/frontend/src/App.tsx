@@ -1,7 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { AlbumPage } from './components/AlbumPage';
-import { LoginScreen } from './components/LoginScreen';
 import { AccountView } from './components/AccountView';
 import { AlbumsView } from './components/AlbumsView';
 import { AppShell } from './components/AppShell';
@@ -24,7 +22,6 @@ import { useStoredZoom } from './hooks/useStoredZoom';
 import { useTimelineHistogram } from './hooks/useTimelineHistogram';
 import { useYearSummary } from './hooks/useYearSummary';
 import {
-  meQueryKey,
   useCreateSource,
   useDeleteSource,
   useMe,
@@ -35,56 +32,34 @@ import {
 } from './hooks/useSources';
 import { I18nProvider, useT } from './i18n/I18nProvider';
 import { useLocale } from './hooks/useLocale';
-import { isUnauthorized, signIn, signOut } from './lib/api';
+import { isUnauthorized } from './lib/api';
 import { yearCeiling } from './lib/takenAt';
 import { resolveViewerList, type ViewerState } from './lib/viewerList';
 import { flattenPhotos, useBatchFavorite, usePhotos, useToggleFavorite } from './hooks/usePhotos';
 import type { Granularity, NavTab, Photo } from './models/photo';
 
 /**
- * Auth gate (ADR 0016). `/api/me` answering 401 is what shows the sign-in
- * form; the library and its queries are not mounted until there is a session,
- * so nothing fires a request that is bound to fail.
+ * There is no sign-in here. A forward-auth proxy authenticates before this
+ * app is ever served, and `/api/me` reports who it said is asking (ADR 0032).
+ *
+ * So a 401 is not a reader who needs to log in — they already did, or they
+ * could not have got this far. It means the proxy is not passing identity to
+ * the server, which is a deployment to fix rather than a form to fill in.
  */
 export default function App() {
-  const queryClient = useQueryClient();
   const me = useMe();
-  // Resolved before the session is known, so the sign-in form and the error
-  // screens are already in the reader's browser language (ADR 0021).
+  // Resolved before `/api/me` answers, so the error screens are already in
+  // the reader's browser language (ADR 0021).
   const { locale } = useLocale(me.data);
-
-  const handleSignIn = useCallback(
-    async (login: string, password: string) => {
-      const user = await signIn(login, password);
-      queryClient.setQueryData(meQueryKey, user);
-      // Anything attempted while signed out failed; let it all run again.
-      await queryClient.invalidateQueries();
-    },
-    [queryClient],
-  );
-
-  const handleSignOut = useCallback(() => {
-    // Drop the cache either way: on a failed sign-out the photos still should
-    // not stay on screen.
-    void signOut().finally(() => queryClient.clear());
-  }, [queryClient]);
 
   return (
     <I18nProvider locale={locale}>
-      <AppRoutes me={me} onSignIn={handleSignIn} onSignOut={handleSignOut} />
+      <AppRoutes me={me} />
     </I18nProvider>
   );
 }
 
-function AppRoutes({
-  me,
-  onSignIn,
-  onSignOut,
-}: {
-  me: ReturnType<typeof useMe>;
-  onSignIn: (login: string, password: string) => Promise<void>;
-  onSignOut: () => void;
-}) {
+function AppRoutes({ me }: { me: ReturnType<typeof useMe> }) {
   const t = useT();
 
   if (me.isPending) {
@@ -100,18 +75,18 @@ function AppRoutes({
   }
 
   if (me.isError) {
-    if (isUnauthorized(me.error)) {
-      return <LoginScreen onSignIn={onSignIn} />;
-    }
+    const noIdentity = isUnauthorized(me.error);
     return (
       <div
         className="flex min-h-dvh flex-col items-center justify-center bg-cream px-6 text-center text-plum"
         role="alert"
       >
         <p className="font-display text-2xl font-semibold tracking-tight">
-          {t('app.unreachableTitle')}
+          {noIdentity ? t('app.noIdentityTitle') : t('app.unreachableTitle')}
         </p>
-        <p className="mt-2 max-w-xs text-sm text-ink">{t('app.unreachableBody')}</p>
+        <p className="mt-2 max-w-xs text-sm text-ink">
+          {noIdentity ? t('app.noIdentityBody') : t('app.unreachableBody')}
+        </p>
         <button
           type="button"
           onClick={() => void me.refetch()}
@@ -123,10 +98,10 @@ function AppRoutes({
     );
   }
 
-  return <Library onSignOut={onSignOut} />;
+  return <Library />;
 }
 
-function Library({ onSignOut }: { onSignOut: () => void }) {
+function Library() {
   const {
     status: indexStatus,
     stop: indexStop,
@@ -355,7 +330,7 @@ function Library({ onSignOut }: { onSignOut: () => void }) {
               email={meQuery.data?.email ?? ''}
               locale={storedLocale}
               onLocaleChange={changeLocale}
-              onSignOut={onSignOut}
+              logoutUrl={meQuery.data?.logoutUrl}
               saving={savingLocale}
             />
           )}

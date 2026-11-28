@@ -54,7 +54,13 @@ export interface FolderPreview {
 export interface Me {
   email: string;
   name: string;
+  /** Whether this address is in `admins.emails`, the one authorization bit
+   * Memries still decides for itself (ADR 0032). */
   admin: boolean;
   /** 'en', 'nl', or empty to follow the browser (ADR 0021). */
   locale: string;
+  /** Where the authenticating proxy's sign-out lives, when it has one.
+   * Empty means the Account page offers no sign-out: there is no session
+   * here to end, so inventing a button would be a lie (ADR 0032). */
+  logoutUrl: string;
 }

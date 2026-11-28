@@ -14,7 +14,7 @@
  * and serial CI runs all describe the same account they always did.
  *
  * The list is static because `MEMRIES_BOOTSTRAP_PASSWORD` is the only way an
- * account gets a password (ADR 0016), so the emails must be in the stack's
+ * account exists (ADR 0032), so the emails must be in the stack's
  * environment before the suite starts. Running more workers than there are
  * slots is therefore an error, not a silent fallback to sharing.
  */
