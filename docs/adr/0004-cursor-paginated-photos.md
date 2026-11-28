@@ -153,40 +153,30 @@ The cost of the cheap check is that a file edited in place without its size or
 mtime moving is not noticed, and neither is a thumbnail that is wrong rather
 than missing. `indexer --force` is the way past it, and the only way.
 
-### "A folder grew" is measured against the last run, not against the catalog
+### A status read is row lookups, and nothing else
 
-A `complete` row is reported as `not_started` — which the splash answers by
-starting a run on its own — when recent originals have gone missing, or when a
-folder has grown. The second test compared the media files on disk against
-`COUNT(*) FROM photos`.
+`GET /api/index/status` reports the run row and stops. It used to decide
+whether that row still described the library, by asking two questions on
+**every read**: have recent originals gone, and has a folder grown? The second
+walked every Source counting media files — a full tree walk of 11,000 files
+per request, and the splash polls.
 
-**Those two counts are not supposed to be equal.** Dedup is a unique index on
-`hash` alone ([0020](0020-server-wide-library.md)), so the same bytes in two
-folders are one row. A file that cannot be imported is no row at all. A
-soft-deleted row whose file is still on disk is another. Each of those makes
-disk exceed rows *permanently*, so the heuristic latched on: a real library of
-11,000 photos with duplicates in it reported `not_started` on **every status
-read** and reindexed itself on every page load. The restart that exposed it
-only forced the browser to ask again.
+Both questions existed to serve the auto-start: they are what turned a
+`complete` row back into `not_started` so the browser would begin a run. With
+nothing starting a run on its own, they had no consumer left and no reader to
+help — they just made the one request a reader waits on the most expensive one
+in the product. `shouldRescan`, `libraryGrew`, `Indexer.CountMediaPrefix` and
+`index.Library` are gone with them, and `NewCoordinator` lost two parameters.
 
-The baseline is now `index_runs.discovered`, the number of media files the
-last run actually walked — the same quantity being counted, duplicates and
-failures included. A run that walked 11,008 files is not stale because the
-catalog holds 11,000 rows; it is stale when the 11,008 becomes 11,009.
+A changed Source set still shows up, because that is a row comparison: the run
+row carries the prefixes it walked, and if they differ from the Sources
+configured now the row does not describe this library.
 
-Two cases stand the probe down rather than let it guess:
-
-- **No run row.** There is no baseline. A library indexed by `cmd/indexer`
-  reports what it holds instead of rescanning forever over its own duplicates.
-- **Any remote Source.** A WebDAV folder is deliberately not listed on every
-  status read — that is a full network listing per page load — but the last run
-  *did* walk it and counted it in `discovered`, so the two numbers are no
-  longer comparable. Growth inside a remote Source was never detected here
-  anyway; the Sync button is how a reader asks for that.
-
-A changed Source set is still caught separately, by `run.Prefix != prefix`.
-
-`cmd/indexer` is the same indexer for when the browser cannot run.
+So **a library that grew is no longer noticed by itself.** Adding files means
+pressing Scan, which is the same hand that put them there. That is the trade
+this makes, and it is the right way round: a scan is minutes of a
+single-board computer, and guessing at one from a page load was never worth a
+tree walk per poll.
 
 ### The page cursor is composite
 
