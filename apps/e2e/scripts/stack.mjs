@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const DEFAULT_STACK_PROJECT = 'memries-e2e';
@@ -9,7 +9,16 @@ export const DEFAULT_STACK_PROJECT = 'memries-e2e';
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const e2eRoot = dirname(scriptsDir);
 const composeFile = join(e2eRoot, 'docker-compose.yml');
-const configFile = join(e2eRoot, '.work', 'memries.yaml');
+
+/**
+ * Everything the stack keeps on disk: the generated config, the fixture
+ * photos, the thumbnail cache and the SQLite catalog. All four are bind
+ * mounts in docker-compose.yml, which is the whole reason `down --wipe` has
+ * to delete them itself — `compose down -v` removes named volumes, and a host
+ * path is not one.
+ */
+export const workDir = join(e2eRoot, '.work');
+const configFile = join(workDir, 'memries.yaml');
 
 /**
  * The disposable stack's own session key. Pinned like the bootstrap
@@ -108,6 +117,21 @@ export function composeArgs(config, composePath, extra) {
   return ['compose', '-p', config.project, '-f', composePath, ...extra];
 }
 
+/**
+ * Delete the stack's state. The guard is not a formality: this is the one
+ * path in the script that gets removed recursively, and it is assembled from
+ * module state rather than passed in, so a refactor that moves e2eRoot should
+ * fail loudly here instead of removing something else.
+ *
+ * @param {string} dir
+ */
+export function removeWorkDir(dir) {
+  if (basename(dir) !== '.work' || dirname(dir) !== e2eRoot) {
+    throw new Error(`refusing to remove ${dir}: not the e2e .work directory`);
+  }
+  rmSync(dir, { recursive: true, force: true });
+}
+
 function run(cmd, args, env) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {
@@ -183,12 +207,30 @@ export async function up(options = {}) {
   }
 }
 
+/**
+ * Stop the stack, and with --wipe leave nothing behind.
+ *
+ * The wipe has to reach .work, because that is where the catalog lives and
+ * `compose down -v` cannot see it. Until it did, `pnpm stack:wipe` kept the
+ * one file most in need of going: the schema is edited in place while the
+ * product is pre-release (ADR 0020), so a column added to 0001_init.sql only
+ * ever reaches a catalog that is rebuilt. An old catalog survives a "wipe",
+ * every query naming the new column fails, and the suite reports it as the
+ * whole run failing on an unreachable server rather than as a stale database.
+ *
+ * @param {boolean} wipe
+ */
 export async function down(wipe, options = {}) {
   const env = options.env ?? process.env;
   const config = resolveStackConfig(env);
   const runDocker = options.runDocker ?? run;
   const extra = wipe ? ['down', '-v', '--remove-orphans'] : ['down', '--remove-orphans'];
   await runDocker('docker', composeArgs(config, composeFile, extra), config.composeEnv);
+  if (!wipe) return;
+  // After the containers are gone rather than before: a running backend holds
+  // the SQLite file open, and WAL contents it had not yet checkpointed would
+  // land back on disk after the delete.
+  (options.removeWork ?? removeWorkDir)(workDir);
 }
 
 const isMain = Boolean(process.argv[1]) && pathToFileURL(process.argv[1]).href === import.meta.url;

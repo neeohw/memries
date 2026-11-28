@@ -100,9 +100,12 @@ wrong rollup binary. Use `pnpm`.
 headless ([0012](docs/adr/0012-e2e-one-suite-two-profiles.md)); do not run
 `test:headed` unless asked for by name.
 
-A schema change means wiping the catalog first: the schema is edited in place
-rather than migrated while the product is pre-release
-([0020](docs/adr/0020-server-wide-library.md)).
+A schema change means wiping the catalog first — `make e2e-wipe`, which stops
+the stack and deletes `.work/`. The schema is edited in place rather than
+migrated while the product is pre-release
+([0020](docs/adr/0020-server-wide-library.md)), so a new column only reaches a
+catalog that is rebuilt. `pnpm stack:down` and a plain `compose down -v` both
+keep it, because the catalog is a bind mount.
 
 ## Scripts
 

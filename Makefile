@@ -6,6 +6,7 @@
 #   make down-wipe    Same as WIPE=1
 #   make db-clear          Delete the SQLite catalog; restart API
 #   make install-requirements  Host Node, Go, and corepack pnpm
+#   make e2e-wipe          Stop the e2e stack and delete its state
 #   make e2e-docker        Plan the one-stack e2e suite
 #   make e2e-docker FORCE=1
 #   make e2e-docker-force  Plan a fresh suite run
@@ -40,7 +41,7 @@ else
   REQUIRE_ENV := test -f memries.yaml || { echo "Missing memries.yaml (copy memries.example.yaml; see README quick start)" >&2; exit 1; }
 endif
 
-.PHONY: help up down down-wipe db-clear build build-pi build-deb e2e e2e-down e2e-docker e2e-docker-force e2e-last-runs install-requirements
+.PHONY: help up down down-wipe db-clear build build-pi build-deb e2e e2e-down e2e-wipe e2e-docker e2e-docker-force e2e-last-runs install-requirements
 
 help:
 	$(info make up              Start the stack (docker compose up -d --build))
@@ -53,7 +54,8 @@ help:
 	$(info make build-deb       the installable .deb into dist/deb (builds the frontend + binaries first; VERSION=x.y.z to bump))
 	$(info make install-requirements  Host Node 22, Go 1.26, corepack pnpm)
 	$(info make e2e             Playwright BDD against the isolated memries-e2e stack)
-	$(info make e2e-down        Stop the isolated e2e stack; keep volumes)
+	$(info make e2e-down        Stop the isolated e2e stack; keep its state)
+	$(info make e2e-wipe        Stop it and delete its state; needed after a schema change)
 	$(info make e2e-docker      Plan the one-stack e2e suite)
 	$(info make e2e-docker FORCE=1)
 	$(info make e2e-docker-force  Plan a fresh suite run (refresh last-runs))
@@ -112,6 +114,13 @@ e2e-headed:
 e2e-down:
 	$(REQUIRE_ENV)
 	pnpm --filter @memries/e2e run stack:down
+
+# The one to reach for after editing 0001_init.sql: the schema is edited in
+# place while pre-release (ADR 0020), so a new column only reaches a catalog
+# that is rebuilt.
+e2e-wipe:
+	$(REQUIRE_ENV)
+	pnpm --filter @memries/e2e run stack:wipe
 
 e2e-docker:
 	$(REQUIRE_ENV)
