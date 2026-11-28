@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { composeArgs, renderConfig, resolveStackConfig, up } from './stack.mjs';
+import {
+  composeArgs,
+  down,
+  removeWorkDir,
+  renderConfig,
+  resolveStackConfig,
+  up,
+  workDir,
+} from './stack.mjs';
 
 describe('resolveStackConfig', () => {
   it('uses the single-instance defaults so make e2e keeps 18080', () => {
@@ -89,7 +97,7 @@ describe('renderConfig', () => {
     assert.match(yaml, /e2e: true/);
   });
 
-  it('pins the throwaway credentials rather than reading a developer\'s', () => {
+  it("pins the throwaway credentials rather than reading a developer's", () => {
     const yaml = renderConfig('http://localhost:18080');
     assert.match(yaml, /auth:\n {2}mode: proxy/);
     assert.match(yaml, /session_key: "[A-Za-z0-9+/=]+"/);
@@ -97,5 +105,54 @@ describe('renderConfig', () => {
     for (const who of ['admin', 'worker-1', 'worker-2', 'worker-3']) {
       assert.ok(yaml.includes(`${who}@example.com`), `${who} missing`);
     }
+  });
+});
+
+describe('down', () => {
+  // The catalog is a bind mount, so `compose down -v` leaves it: -v removes
+  // named volumes and a host path is not one. A wipe that keeps the catalog
+  // is the trap this guards — the schema is edited in place (ADR 0020), so a
+  // stale catalog fails every query naming a new column and the suite reports
+  // it as an unreachable server.
+  it('deletes the bind-mounted state, after the containers are gone', async () => {
+    const calls = [];
+    await down(true, {
+      env: {},
+      runDocker: (cmd, args) => {
+        calls.push(['docker', args.at(-3), args.at(-2), args.at(-1)].join(' '));
+      },
+      removeWork: (dir) => calls.push(`rm ${dir}`),
+    });
+
+    assert.deepEqual(calls, ['docker down -v --remove-orphans', `rm ${workDir}`]);
+  });
+
+  it('keeps the state when stopping without --wipe', async () => {
+    const calls = [];
+    await down(false, {
+      env: {},
+      runDocker: () => calls.push('docker'),
+      removeWork: () => calls.push('rm'),
+    });
+
+    assert.deepEqual(calls, ['docker']);
+  });
+
+  it('leaves the volumes alone when stopping without --wipe', async () => {
+    let args = [];
+    await down(false, { env: {}, runDocker: (_cmd, got) => (args = got), removeWork: () => {} });
+
+    assert.ok(!args.includes('-v'));
+  });
+});
+
+describe('removeWorkDir', () => {
+  // The one recursive delete in the script, assembled from module state
+  // rather than passed in. A refactor that moves e2eRoot should fail here
+  // rather than remove something else.
+  it('refuses a path that is not the e2e .work directory', () => {
+    assert.throws(() => removeWorkDir('/'), /refusing to remove/);
+    assert.throws(() => removeWorkDir('/tmp/.work'), /refusing to remove/);
+    assert.throws(() => removeWorkDir(`${workDir}/db`), /refusing to remove/);
   });
 });

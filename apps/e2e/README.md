@@ -37,13 +37,18 @@ make e2e-down
 # or: pnpm --filter @memries/e2e run stack:down
 ```
 
-That stops containers and keeps named volumes (`caddy_e2e_data`, and so on). To wipe volumes:
+That stops containers and keeps both the named volumes (`caddy_e2e_data`, and so on) and `.work/`. The full reset:
 
 ```bash
-pnpm --filter @memries/e2e run stack:wipe
+make e2e-wipe
+# or: pnpm --filter @memries/e2e run stack:wipe
 ```
 
-`.work/` photos/cache/db, `.features-gen/`, and `node_modules/` are gitignored. This does not touch `./data/photos` from the developer stack.
+That removes the named volumes **and** `.work/` — the generated config, the fixture photos, the thumbnail cache and the SQLite catalog. All four are bind mounts, so `compose down -v` alone cannot see them: `-v` removes named volumes and a host path is not one.
+
+**Run it after any change to `0001_init.sql`.** The schema is edited in place while the product is pre-release ([ADR 0020](../../docs/adr/0020-server-wide-library.md)), and migration 0001 is `CREATE TABLE IF NOT EXISTS` and already recorded in `schema_migrations`, so a column added there only ever reaches a catalog that is rebuilt. A stale catalog fails every query naming the new column, and because identity is resolved per request the suite reports that as `500 could not record who you are` and a page saying the server is unreachable — every scenario failing for what looks like a stack problem rather than a database one.
+
+`.work/`, `.features-gen/`, and `node_modules/` are gitignored. Neither command touches `./data/photos` from the developer stack.
 
 ## Optional: one feature file
 
