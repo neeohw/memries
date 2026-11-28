@@ -70,7 +70,16 @@ describe('ScanProgress', () => {
 
   it('counts unreadable files, singular and plural', () => {
     const done = { status: 'complete_with_errors' as const, discovered: 10, processed: 10 };
-    const { rerender } = render(<ScanProgress status={status({ ...done, failed: 1 })} />);
+    const { rerender } = render(
+      <ScanProgress
+        status={status({
+          status: 'complete_with_errors',
+          discovered: 10,
+          processed: 10,
+          failed: 1,
+        })}
+      />,
+    );
     expect(screen.getByText('1 file could not be read')).toBeTruthy();
 
     rerender(<ScanProgress status={status({ ...done, failed: 4 })} />);
@@ -133,5 +142,98 @@ describe('ScanProgress', () => {
   it('offers no stop button when no run is in flight', () => {
     render(<ScanProgress status={status({ status: 'complete' })} onStop={() => {}} />);
     expect(screen.queryByRole('button', { name: /stop/i })).toBeNull();
+  });
+
+  // "2 files could not be read" with no way to learn which two is a dead end:
+  // the count is on screen and the paths are on the server (ADR 0023).
+  it('offers an info button that names the files, on request', () => {
+    const onShowFailures = vi.fn();
+    render(
+      <ScanProgress
+        status={status({
+          status: 'complete_with_errors',
+          discovered: 10,
+          processed: 10,
+          failed: 2,
+        })}
+        failures={[
+          { path: 'src-1/broken.heic', kind: 'file', error: 'render vips: heifload', failedAt: '' },
+          { path: 'src-2', kind: 'source', error: 'connection refused', failedAt: '' },
+        ]}
+        onShowFailures={onShowFailures}
+      />,
+    );
+
+    const info = screen.getByRole('button', { name: 'Which files could not be read' });
+    expect(info).toHaveAttribute('aria-expanded', 'false');
+    // Nothing is fetched until it is asked for.
+    expect(screen.queryByText('src-1/broken.heic')).toBeNull();
+
+    fireEvent.click(info);
+    expect(onShowFailures).toHaveBeenCalledWith(true);
+    expect(info).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('src-1/broken.heic')).toBeTruthy();
+    expect(screen.getByText('render vips: heifload')).toBeTruthy();
+    // A whole folder that could not be walked is counted with the files but
+    // is not the same news, so it says so.
+    expect(screen.getByText('src-2 (the whole folder)')).toBeTruthy();
+
+    fireEvent.click(info);
+    expect(onShowFailures).toHaveBeenLastCalledWith(false);
+  });
+
+  it('says so while the list is on its way, and if it cannot be had', () => {
+    const { rerender } = render(
+      <ScanProgress
+        status={status({
+          status: 'complete_with_errors',
+          discovered: 10,
+          processed: 10,
+          failed: 1,
+        })}
+        failuresLoading
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Which files could not be read' }));
+    expect(screen.getByText('Looking up which ones…')).toBeTruthy();
+
+    rerender(
+      <ScanProgress
+        status={status({
+          status: 'complete_with_errors',
+          discovered: 10,
+          processed: 10,
+          failed: 1,
+        })}
+        failuresError
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be loaded');
+  });
+
+  // A run from before this was recorded, or one whose rows a later run cleared.
+  it('admits when a run left no details', () => {
+    render(
+      <ScanProgress
+        status={status({
+          status: 'complete_with_errors',
+          discovered: 10,
+          processed: 10,
+          failed: 1,
+        })}
+        failures={[]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Which files could not be read' }));
+    expect(screen.getByText('No details were recorded for this run.')).toBeTruthy();
+  });
+
+  it('offers no info button when nothing failed', () => {
+    render(
+      <ScanProgress
+        status={status({ status: 'complete', discovered: 10, processed: 10, failed: 0 })}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /could not be read/ })).toBeNull();
   });
 });

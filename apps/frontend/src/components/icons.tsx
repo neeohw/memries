@@ -190,6 +190,16 @@ export function PlayIcon(props: IconProps) {
   );
 }
 
+/** An i in a circle: there is more to know here than fits. */
+export function InfoIcon(props: IconProps) {
+  return (
+    <svg {...icon(props)}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5.2M12 7.9v.2" />
+    </svg>
+  );
+}
+
 /** A pane with an arrow leaving it: this opens somewhere else. */
 export function NewTabIcon(props: IconProps) {
   return (

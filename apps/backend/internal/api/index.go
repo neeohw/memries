@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/memries/memries/internal/auth"
+	"github.com/memries/memries/internal/db"
 )
 
 func (a *API) indexStatus(w http.ResponseWriter, r *http.Request) {
@@ -53,6 +54,32 @@ func (a *API) startIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusAccepted)
 	writeJSON(w, s)
+}
+
+// indexFailures lists what the last run could not read.
+//
+// Admin-only, like starting and stopping: it names paths on the server's disk
+// and the reason each one was refused, which is the folder configuration's
+// business rather than a reader's (ADR 0023).
+func (a *API) indexFailures(w http.ResponseWriter, r *http.Request) {
+	u, ok := auth.IdentityFromContext(r.Context())
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if a.IsAdmin == nil || !a.IsAdmin(u.Email) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	failures, err := a.DB.ListIndexFailures(r.Context(), db.MaxIndexFailures)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if failures == nil {
+		failures = []db.IndexFailure{}
+	}
+	writeJSON(w, map[string]interface{}{"failures": failures})
 }
 
 // stopIndex ends the run in flight.

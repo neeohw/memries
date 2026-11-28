@@ -284,6 +284,35 @@ export async function startIndex(): Promise<IndexStatus> {
  * the indexer process is putting down the frame it was on — the splash polls
  * its way to `stopped` from there (ADR 0004).
  */
+/** One thing the last Index run could not read (ADR 0023). */
+export type IndexFailure = {
+  path: string;
+  /** `file` for one photo, `source` for a whole folder that could not be
+   * walked. Counted together in `failed`, but not the same news. */
+  kind: 'file' | 'source';
+  error: string;
+  failedAt: string;
+};
+
+/**
+ * What the last run could not read.
+ *
+ * Admin-only on the server: it names paths on the server's disk and why each
+ * was refused, which is the folder configuration's business (ADR 0023).
+ */
+export async function fetchIndexFailures(): Promise<IndexFailure[]> {
+  const res = await apiFetch('/api/index/failures');
+  const body = (await res.json()) as {
+    failures?: Array<{ path?: string; kind?: string; error?: string; failed_at?: string }>;
+  };
+  return (body.failures ?? []).map((f) => ({
+    path: f.path ?? '',
+    kind: f.kind === 'source' ? 'source' : 'file',
+    error: f.error ?? '',
+    failedAt: f.failed_at ?? '',
+  }));
+}
+
 export async function stopIndex(): Promise<IndexStatus> {
   const res = await apiFetch('/api/index/stop', { method: 'POST' });
   return (await res.json()) as IndexStatus;

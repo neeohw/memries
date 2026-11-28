@@ -34,11 +34,47 @@ type PhotoRepository interface {
 	SoftDeletePhoto(ctx context.Context, key string) error
 }
 
+// FailureLog records what a run could not read, so the interface can name the
+// files rather than only counting them (ADR 0023).
+//
+// Separate from PhotoRepository because it is optional: a run with no log
+// still indexes, it just cannot report afterwards. cmd/indexer always passes
+// one.
+type FailureLog interface {
+	ClearIndexFailures(ctx context.Context) error
+	RecordIndexFailure(ctx context.Context, path, kind, message string) error
+}
+
 type Indexer struct {
-	Store storage.Storage
-	DB    PhotoRepository
-	Thumb *thumb.Generator
-	Log   *slog.Logger
+	Store    storage.Storage
+	DB       PhotoRepository
+	Failures FailureLog
+	Thumb    *thumb.Generator
+	Log      *slog.Logger
+}
+
+// noteFailure records one unreadable file or folder, up to a cap.
+//
+// Past the cap it stops writing rows and says so once. A run where thousands
+// of files fail has one problem, not thousands, and the list exists to name a
+// handful someone can go and look at.
+func (i *Indexer) noteFailure(ctx context.Context, recorded *int, path, kind string, cause error) {
+	if i.Failures == nil {
+		return
+	}
+	if *recorded >= db.MaxIndexFailures {
+		if *recorded == db.MaxIndexFailures {
+			*recorded++
+			i.Log.Warn("too many failures to list them all",
+				"recorded", db.MaxIndexFailures)
+		}
+		return
+	}
+	if err := i.Failures.RecordIndexFailure(ctx, path, kind, cause.Error()); err != nil {
+		i.Log.Error("record index failure", "path", path, "err", err)
+		return
+	}
+	*recorded++
 }
 
 type Options struct {
@@ -65,6 +101,17 @@ func (i *Indexer) Run(ctx context.Context, opts Options) (Result, error) {
 
 	if opts.Concurrency <= 0 {
 		opts.Concurrency = 4
+	}
+
+	// recorded counts the rows this run has written, under `mu` with the
+	// counters it belongs beside.
+	recorded := 0
+	if i.Failures != nil {
+		// Cleared here, by the run that is about to replace them: what the
+		// list holds always describes the most recent attempt (ADR 0023).
+		if err := i.Failures.ClearIndexFailures(ctx); err != nil {
+			i.Log.Error("clear index failures", "err", err)
+		}
 	}
 
 	var objects []storage.ObjectInfo
@@ -95,6 +142,7 @@ func (i *Indexer) Run(ctx context.Context, opts Options) (Result, error) {
 			walkErrs = append(walkErrs, fmt.Errorf("%s: %w", prefix, err))
 			mu.Lock()
 			res.Failed++
+			i.noteFailure(ctx, &recorded, prefix, db.IndexFailureSource, err)
 			mu.Unlock()
 			report()
 		}
@@ -124,6 +172,7 @@ func (i *Indexer) Run(ctx context.Context, opts Options) (Result, error) {
 				res.Processed++
 				if err != nil {
 					res.Failed++
+					i.noteFailure(gctx, &recorded, o.Key, db.IndexFailureFile, err)
 				} else if skipped {
 					res.Skipped++
 				} else {

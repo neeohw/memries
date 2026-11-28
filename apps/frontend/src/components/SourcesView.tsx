@@ -7,6 +7,7 @@ import { joinLocation, splitLocation, trimRoot } from '../lib/sourcePath';
 import { DriveIcon, FoldersIcon, PlusIcon, SyncIcon } from './icons';
 import { PageHeader } from './PageHeader';
 import { ScanProgress } from './ScanProgress';
+import type { IndexFailure } from '../lib/api';
 import type { IndexStatus } from '../lib/indexStatus';
 
 const TYPES: Array<{
@@ -77,6 +78,10 @@ export function SourcesView({
   indexStatus,
   onStopScan,
   stoppingScan,
+  scanFailures,
+  scanFailuresLoading,
+  scanFailuresError,
+  onShowScanFailures,
 }: {
   sources: Source[];
   /** Server folders a local Source may sit under (ADR 0013). */
@@ -93,6 +98,10 @@ export function SourcesView({
   indexStatus?: IndexStatus;
   onStopScan?: () => void;
   stoppingScan?: boolean;
+  scanFailures?: IndexFailure[];
+  scanFailuresLoading?: boolean;
+  scanFailuresError?: boolean;
+  onShowScanFailures?: (open: boolean) => void;
 }) {
   const { t: tr } = useI18n();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -118,7 +127,15 @@ export function SourcesView({
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-8 min-[640px]:px-5">
         <p className="mb-4 max-w-2xl text-sm leading-relaxed text-ink">{tr('folders.intro')}</p>
 
-        <ScanProgress status={indexStatus} onStop={onStopScan} stopping={stoppingScan} />
+        <ScanProgress
+          status={indexStatus}
+          onStop={onStopScan}
+          stopping={stoppingScan}
+          failures={scanFailures}
+          failuresLoading={scanFailuresLoading}
+          failuresError={scanFailuresError}
+          onShowFailures={onShowScanFailures}
+        />
 
         {editing === 'new' && (
           <SourceForm

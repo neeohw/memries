@@ -23,7 +23,7 @@ Stay in this repository. Do not read or edit parent directories.
 | [0018](docs/adr/0018-multi-select-and-batch-actions.md) | Hover multi-select + selection toolbar; batch favorite and batch album-add, all-or-nothing |
 | [0020](docs/adr/0020-server-wide-library.md) | One server-wide library: photos have no owner, favorites are a per-user table, albums stay owned; SMB and browsing removed; per-Source exclude regexes |
 | [0021](docs/adr/0021-interface-languages.md) | English and Dutch from typed dictionaries; `users.locale` per reader, empty follows the browser; dates render en-GB/nl-NL; chosen on the Account page |
-| [0023](docs/adr/0023-scan-progress.md) | Live scan progress on Folders: one panel per library, indeterminate until discovery counts, live region |
+| [0023](docs/adr/0023-scan-progress.md) | Live scan progress on Folders: one panel per library, indeterminate until discovery counts, live region; the failed count expands into the paths that failed and why, from `index_failures` (cleared by each run, admin-only) |
 | [0024](docs/adr/0024-admin-area.md) | Administration sits behind the admin gear (one page, Folders); the nav bar is browsing only |
 | [0025](docs/adr/0025-heic-and-the-cgo-build.md) | HEIC via cgo `-tags vips` builds of **both** binaries (the server indexes in-process) made in a debian:trixie container; 2048 JPEG rendition for originals browsers cannot show |
 | [0026](docs/adr/0026-heic-capture-time-and-orientation.md) | HEIC EXIF read from the `Exif` item; offset-time tags read from raw IFDs; HEIF rotation left to the decoder; every vips thumbnail call passes `no_rotate` and `upright` clears the angle, so no rung is turned twice |

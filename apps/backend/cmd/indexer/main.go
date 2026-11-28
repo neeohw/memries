@@ -80,7 +80,7 @@ func main() {
 		log.Error("source not found", "source", strings.Join(sourceIDs, ","))
 		os.Exit(2)
 	}
-	idx := &index.Indexer{Store: reg, DB: dbc, Thumb: tg, Log: log}
+	idx := &index.Indexer{Store: reg, DB: dbc, Failures: dbc, Thumb: tg, Log: log}
 	log.Info("indexer start", "thumb_backend", thumb.Backend, "concurrency", *conc)
 
 	// Progress goes to stdout and everything else to stderr, so a parent

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -824,5 +825,73 @@ func TestTimelineBucketsPreEpochCaptureTimes(t *testing.T) {
 	}
 	if buckets[0].Count != 1 {
 		t.Errorf("count = %d, want 1", buckets[0].Count)
+	}
+}
+
+// The list exists so the interface can name what a run could not read, rather
+// than only counting it (ADR 0023).
+func TestIndexFailuresDescribeTheLatestRunOnly(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	if err := s.RecordIndexFailure(ctx, "src-1/old.jpg", IndexFailureFile, "was broken then"); err != nil {
+		t.Fatal(err)
+	}
+	// A run clears before it writes, so what is in the table is always the
+	// most recent attempt.
+	if err := s.ClearIndexFailures(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordIndexFailure(ctx, "src-1/new.heic", IndexFailureFile, "render vips: heifload"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordIndexFailure(ctx, "src-2", IndexFailureSource, "connection refused"); err != nil {
+		t.Fatal(err)
+	}
+	// Same path twice is one row: a forced run over a file that is still
+	// broken should not say so twice.
+	if err := s.RecordIndexFailure(ctx, "src-2", IndexFailureSource, "still refused"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.ListIndexFailures(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("failures = %+v, want two", got)
+	}
+	paths := map[string]IndexFailure{}
+	for _, f := range got {
+		paths[f.Path] = f
+	}
+	if _, ok := paths["src-1/old.jpg"]; ok {
+		t.Error("a cleared failure came back")
+	}
+	if paths["src-2"].Error != "still refused" {
+		t.Errorf("error = %q, want the newer reason", paths["src-2"].Error)
+	}
+	if paths["src-2"].Kind != IndexFailureSource {
+		t.Errorf("kind = %q", paths["src-2"].Kind)
+	}
+	if paths["src-1/new.heic"].FailedAt.IsZero() {
+		t.Error("want a timestamp")
+	}
+}
+
+// Some decoders are chatty and the interface shows this on one line.
+func TestIndexFailureErrorIsBounded(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	long := strings.Repeat("x", maxIndexFailureError*2)
+	if err := s.RecordIndexFailure(ctx, "src-1/a.jpg", IndexFailureFile, long); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListIndexFailures(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || len(got[0].Error) > maxIndexFailureError+4 {
+		t.Fatalf("stored %d characters, want it trimmed", len(got[0].Error))
 	}
 }
