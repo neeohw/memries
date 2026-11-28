@@ -345,11 +345,14 @@ When('I relocate the photo {string} to {string}', async ({}, from: string, to: s
 When('I sync the folder', async ({ page }) => {
   await openTab(page, 'Folders');
   await page.getByRole('button', { name: 'Scan now' }).first().click();
-  await openTab(page, 'Memories');
-  await expect(page.getByRole('heading', { name: 'Your memries' })).toBeVisible({
+  // Waited out on the page that reports the run. The splash is a curtain over
+  // the library's first page now and says nothing about indexing (ADR 0004),
+  // so there is nothing on Memories to wait for.
+  await expect(page.getByRole('heading', { name: 'Scan finished' })).toBeVisible({
     timeout: 120_000,
   });
-  await expect(page.getByRole('heading', { name: 'Indexing your files' })).toHaveCount(0, {
+  await openTab(page, 'Memories');
+  await expect(page.getByRole('heading', { name: 'Your memries' })).toBeVisible({
     timeout: 120_000,
   });
 });

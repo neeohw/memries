@@ -103,7 +103,7 @@ ACL today: every signed-in reader sees every Photo. What is scoped is `album.own
 ## Frontend
 
 - Cookie `credentials: "include"`; a 401 throws `UnauthorizedError`, and a 401 from `/api/me` is what makes `App` render `LoginScreen`
-- Splash polls `/api/index/status` and only reports; `POST /api/index` is admin-only and reached from Scan on the Folders page ([0004](docs/adr/0004-cursor-paginated-photos.md))
+- Splash is a curtain over the library's first page and knows nothing about indexing; the Folders page starts, reports and stops a run, and `POST /api/index` and `/api/index/stop` are admin-only ([0004](docs/adr/0004-cursor-paginated-photos.md))
 - A resync skips any file whose size and mtime still match its row, before reading it; mtimes compare at the microsecond the catalog stores, not the nanosecond the disk reports. `indexer --force` is the only way past it ([0004](docs/adr/0004-cursor-paginated-photos.md))
 - A `complete` run reads as `not_started` only when the Source set changed since it ran; nothing probes the disk on a status read ([0004](docs/adr/0004-cursor-paginated-photos.md))
 - Memories pages `/api/photos` and groups in the SPA; `/api/timeline` feeds only the scrubber's histogram ([docs/adr/0002-spa-owned-timeline-groups.md](docs/adr/0002-spa-owned-timeline-groups.md))

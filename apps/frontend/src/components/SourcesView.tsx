@@ -75,6 +75,8 @@ export function SourcesView({
   onScan,
   onPreview,
   indexStatus,
+  onStopScan,
+  stoppingScan,
 }: {
   sources: Source[];
   /** Server folders a local Source may sit under (ADR 0013). */
@@ -89,6 +91,8 @@ export function SourcesView({
   onPreview: (id: string | null, input: SourceInput) => Promise<Preview>;
   /** Live progress for a scan in flight (ADR 0023). */
   indexStatus?: IndexStatus;
+  onStopScan?: () => void;
+  stoppingScan?: boolean;
 }) {
   const { t: tr } = useI18n();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -114,7 +118,7 @@ export function SourcesView({
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-8 min-[640px]:px-5">
         <p className="mb-4 max-w-2xl text-sm leading-relaxed text-ink">{tr('folders.intro')}</p>
 
-        <ScanProgress status={indexStatus} />
+        <ScanProgress status={indexStatus} onStop={onStopScan} stopping={stoppingScan} />
 
         {editing === 'new' && (
           <SourceForm

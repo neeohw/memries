@@ -62,13 +62,13 @@ When('I switch the theme', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', next);
 });
 
-// Scan on the Folders page is the only trigger in the interface: the splash
-// no longer starts a run on its own and the timeline has no sync button
-// (ADR 0004).
+// Scan on the Folders page is the only trigger in the interface, and that page
+// is also where the run reports itself — the splash is a curtain over the
+// library's first page and knows nothing about indexing (ADR 0004).
 When('I start a folder sync', async ({ page }) => {
   await openTab(page, 'Folders');
   await page.getByRole('button', { name: 'Scan now' }).first().click();
-  await expect(page.locator('[data-indexing-splash]')).toBeVisible();
+  await expect(page.locator('[data-scan-progress]')).toBeVisible();
 });
 
 When('I start a new album', async ({ page }) => {
@@ -136,9 +136,9 @@ Then('the library is in light mode', async ({ page }) => {
   await expect(page.locator('html')).not.toHaveClass(/dark/);
 });
 
-Then('I should see the Index run splash', async ({ page }) => {
-  await expect(page.locator('[data-indexing-splash]')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Indexing your files' })).toBeVisible();
+Then('I should see the scan reporting progress', async ({ page }) => {
+  await expect(page.locator('[data-scan-progress]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Scanning' })).toBeVisible();
 });
 
 Then('the main navigation should match this viewport', async ({ page }) => {

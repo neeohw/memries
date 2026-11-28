@@ -8,7 +8,16 @@ import { indexProgress, shouldPoll, type IndexStatus } from '../lib/indexStatus'
  * folder, so this sits at the top of the page rather than on the card whose
  * button was pressed — a scan triggered by one folder reports on all of them.
  */
-export function ScanProgress({ status }: { status?: IndexStatus }) {
+export function ScanProgress({
+  status,
+  onStop,
+  stopping,
+}: {
+  status?: IndexStatus;
+  /** Withheld unless a run is in flight to stop (ADR 0004). */
+  onStop?: () => void;
+  stopping?: boolean;
+}) {
   const { t, intl } = useI18n();
   if (!status) return null;
 
@@ -72,6 +81,19 @@ export function ScanProgress({ status }: { status?: IndexStatus }) {
 
       {status.failed > 0 && (
         <p className="text-xs text-ink">{t('scan.failedCount', { count: status.failed })}</p>
+      )}
+
+      {running && onStop && (
+        <div className="flex">
+          <button
+            type="button"
+            onClick={onStop}
+            disabled={stopping}
+            className="min-h-10 rounded-full bg-cream px-4 text-sm font-medium text-plum disabled:opacity-50"
+          >
+            {stopping ? t('scan.stopping') : t('scan.stop')}
+          </button>
+        </div>
       )}
     </section>
   );

@@ -1,11 +1,11 @@
-Feature: Index run splash
-  Folder Sync shows the Index run, then Memories. A missing Original is pruned; a relocated Photo keeps its
-  identity.
+Feature: Index run progress
+  Scan reports itself on the Folders page, where it is started. A missing Original is pruned; a relocated
+  Photo keeps its identity.
 
-  Scenario: Sync folder shows the Index run then memories
+  Scenario: Scanning a folder reports progress, then shows memories
     Given I am signed in
     When I start a folder sync
-    Then I should see the Index run splash
+    Then I should see the scan reporting progress
     And I should see my memories
 
   Scenario: A missing original is pruned after Sync
@@ -29,6 +29,6 @@ Feature: Index run splash
   Scenario: A failed Index run can be retried
     Given the Index run has failed
     When I am signed in
-    Then I should see the Index run splash
+    Then I should see the scan reporting progress
     When I retry the Index run
     Then I should see my memories

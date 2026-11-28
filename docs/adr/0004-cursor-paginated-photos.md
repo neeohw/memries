@@ -52,6 +52,29 @@ Interrupted `queued` or `running` rows are marked failed on process start and
 on the next status read: a run cannot survive the process that was running it,
 and leaving the row as `running` would hang the splash forever.
 
+### The splash is a curtain, not an index screen
+
+It says "Opening your library…" and nothing else. It takes no status, shows no
+progress, no counts, no errors and no buttons, and the only thing it waits for
+is the library's first page.
+
+It used to report the run's phase and its failures, and start one. A reader
+waiting to see their photos has no use for a line about a scan they did not
+ask for and cannot act on — and every state it reported was another way to
+leave them stuck behind it. Taking the status away is what makes that
+impossible rather than merely unlikely.
+
+The library no longer waits on a run either. `/api/photos`, the summary and
+the histogram are no longer gated on the index being "ready", so a scan an
+admin started does not keep every other reader out: photos appear as they are
+indexed, and the curtain lifts when the first page lands.
+
+Everything the splash used to show now lives on the **Folders page**, next to
+the Scan button that starts a run — progress, counts, the error text and the
+Stop button ([0023](0023-scan-progress.md)). One screen starts a scan, reports
+it and ends it. `isIndexReady`, `canRetryIndex` and `indexStatusCopy` are gone
+with the screen that used them.
+
 ### A run can be stopped, and stopping is not failing
 
 `POST /api/index/stop` is admin-only for the same reason starting is: one
