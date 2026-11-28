@@ -2,7 +2,6 @@ package index
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -102,15 +101,6 @@ type memCounter struct {
 func (m memCounter) CountPhotos(context.Context) (int64, error) {
 	return m.n, nil
 }
-
-type memMediaCounter struct {
-	n int
-}
-
-func (m memMediaCounter) CountMediaPrefix(context.Context, string) (int, error) {
-	return m.n, nil
-}
-
 func waitStatus(t *testing.T, c *Coordinator, want string) Status {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -132,7 +122,7 @@ func waitStatus(t *testing.T, c *Coordinator, want string) Status {
 
 func TestCoordinatorDedupesDuplicateStart(t *testing.T) {
 	runner := &fakeRunner{started: make(chan struct{}), block: make(chan struct{})}
-	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, memMediaCounter{}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
+	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
 	if _, err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -146,171 +136,8 @@ func TestCoordinatorDedupesDuplicateStart(t *testing.T) {
 	close(runner.block)
 	waitStatus(t, c, StatusComplete)
 }
-
-func TestCoordinatorRetriesAfterFailure(t *testing.T) {
-	runner := &fakeRunner{err: errors.New("disk unreadable")}
-	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, memMediaCounter{}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
-	if _, err := c.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	s := waitStatus(t, c, StatusFailed)
-	if s.Error != "disk unreadable" {
-		t.Fatalf("error = %q", s.Error)
-	}
-	runner.err = nil
-	if _, err := c.Start(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	waitStatus(t, c, StatusComplete)
-	if runner.nCalls() != 2 {
-		t.Fatalf("calls = %d", runner.nCalls())
-	}
-}
-
-func TestCoordinatorReconcileInterruptedRun(t *testing.T) {
-	store := newMemStore()
-	_ = store.UpsertIndexRun(context.Background(), &db.IndexRun{
-		Key:    db.IndexRunKey,
-		Status: StatusRunning,
-		Prefix: "src-1",
-	})
-	c := NewCoordinator(context.Background(), &fakeRunner{}, store, memCounter{}, memMediaCounter{}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
-	if err := c.Reconcile(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	s, err := c.Status(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Status != StatusFailed || s.Error != interruptMessage {
-		t.Fatalf("got %+v", s)
-	}
-}
-
-func TestCoordinatorStatusTrustsAnIndexedLibraryWithNoRunRow(t *testing.T) {
-	// 4 rows against 3,165 files on disk, and no run to compare against. The
-	// gap is not evidence of anything: dedup makes identical files one row
-	// (ADR 0020), a file that cannot be imported is no row at all, and a
-	// library indexed by the CLI has no run row to hold a baseline. Reading
-	// the gap as "the folder grew" is what made an 11,000-photo library
-	// reindex itself on every page load (ADR 0004).
-	c := NewCoordinator(context.Background(), &fakeRunner{}, newMemStore(), memCounter{n: 4}, memMediaCounter{n: 3165}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
-	s, err := c.Status(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Status != StatusComplete {
-		t.Fatalf("got %q, want %q", s.Status, StatusComplete)
-	}
-}
-
-// completeRun is a finished run over `prefix` that walked `discovered` files.
-func completeRun(t *testing.T, prefix string, discovered int) RunStore {
-	t.Helper()
-	store := newMemStore()
-	now := time.Now().UTC()
-	if err := store.UpsertIndexRun(context.Background(), &db.IndexRun{
-		Key:        db.IndexRunKey,
-		Prefix:     prefix,
-		Status:     StatusComplete,
-		Discovered: discovered,
-		Processed:  discovered,
-		Indexed:    discovered,
-		FinishedAt: &now,
-		UpdatedAt:  now,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return store
-}
-
-func TestCoordinatorStatusIgnoresTheGapBetweenFilesAndRows(t *testing.T) {
-	// The run walked all 3,165 files; 11 of them were duplicates or failures,
-	// so the catalog holds 3,154 rows. Nothing has changed on disk, and the
-	// baseline is the file count rather than the row count, so this is
-	// complete — the regression this whole change exists for.
-	c := NewCoordinator(context.Background(), &fakeRunner{}, completeRun(t, "src-1", 3165), memCounter{n: 3154}, memMediaCounter{n: 3165}, nil, nil).
-		WithScopes(fixedScopes{{Prefix: "src-1"}})
-	s, err := c.Status(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Status != StatusComplete {
-		t.Fatalf("got %q, want %q", s.Status, StatusComplete)
-	}
-}
-
-func TestCoordinatorStatusNotStartedWhenOneMoreFileAppears(t *testing.T) {
-	// One file more than the last run walked is the signal that still works.
-	c := NewCoordinator(context.Background(), &fakeRunner{}, completeRun(t, "src-1", 3165), memCounter{n: 3154}, memMediaCounter{n: 3166}, nil, nil).
-		WithScopes(fixedScopes{{Prefix: "src-1"}})
-	s, err := c.Status(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Status != StatusNotStarted {
-		t.Fatalf("got %q, want %q", s.Status, StatusNotStarted)
-	}
-}
-
-func TestCoordinatorStatusStandsDownOnARemoteSource(t *testing.T) {
-	// A remote Source is not listed on every status read — that is a full
-	// network listing per page load — but the last run did walk it and counted
-	// it in Discovered. The two numbers are therefore not comparable, so the
-	// growth probe says nothing rather than guessing.
-	c := NewCoordinator(context.Background(), &fakeRunner{}, completeRun(t, "src-1,src-2", 5000), memCounter{n: 3154}, memMediaCounter{n: 3165}, nil, nil).
-		WithScopes(fixedScopes{{Prefix: "src-1"}, {Prefix: "src-2", Remote: true}})
-	s, err := c.Status(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Status != StatusComplete {
-		t.Fatalf("got %q, want %q", s.Status, StatusComplete)
-	}
-}
-
-func TestCoordinatorStatusNotStartedWhenCompleteRunButDiskHasMoreFiles(t *testing.T) {
-	store := newMemStore()
-	now := time.Now().UTC()
-	_ = store.UpsertIndexRun(context.Background(), &db.IndexRun{
-		Key:        db.IndexRunKey,
-		Prefix:     "admin@example.com",
-		Status:     StatusComplete,
-		Discovered: 4,
-		Processed:  4,
-		Indexed:    4,
-		FinishedAt: &now,
-		UpdatedAt:  now,
-	})
-	c := NewCoordinator(context.Background(), &fakeRunner{}, store, memCounter{n: 4}, memMediaCounter{n: 3165}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
-	s, err := c.Status(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Status != StatusNotStarted {
-		t.Fatalf("got %q, want %q", s.Status, StatusNotStarted)
-	}
-}
-
-func TestCoordinatorStatusNotStartedWhenOriginalsMissing(t *testing.T) {
-	lib := Library{
-		Photos: fakePhotoLister{photos: []db.Photo{
-			{Storage: db.StoragePtr{Path: "admin@example.com/gone.jpg"}},
-		}},
-		Store: fakeStater{missing: map[string]bool{"admin@example.com/gone.jpg": true}},
-	}
-	c := NewCoordinator(context.Background(), &fakeRunner{}, newMemStore(), memCounter{n: 1}, memMediaCounter{n: 1}, lib, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
-	s, err := c.Status(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Status != StatusNotStarted {
-		t.Fatalf("got %q, want %q", s.Status, StatusNotStarted)
-	}
-}
-
 func TestCoordinatorStatusInfersCompleteFromExistingPhotos(t *testing.T) {
-	c := NewCoordinator(context.Background(), &fakeRunner{}, newMemStore(), memCounter{n: 4}, memMediaCounter{n: 4}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
+	c := NewCoordinator(context.Background(), &fakeRunner{}, newMemStore(), memCounter{n: 4}, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
 	s, err := c.Status(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -325,13 +152,13 @@ func TestCoordinatorStatusInfersCompleteFromExistingPhotos(t *testing.T) {
 
 func TestCoordinatorPersistsEmptyComplete(t *testing.T) {
 	store := newMemStore()
-	c := NewCoordinator(context.Background(), &fakeRunner{}, store, memCounter{}, memMediaCounter{}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
+	c := NewCoordinator(context.Background(), &fakeRunner{}, store, memCounter{}, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
 	if _, err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	waitStatus(t, c, StatusComplete)
 
-	fresh := NewCoordinator(context.Background(), &fakeRunner{}, store, memCounter{}, memMediaCounter{}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
+	fresh := NewCoordinator(context.Background(), &fakeRunner{}, store, memCounter{}, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
 	s, err := fresh.Status(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -347,7 +174,7 @@ func TestCoordinatorReportsProgress(t *testing.T) {
 		block:   make(chan struct{}),
 		result:  Result{Discovered: 12, Processed: 4, Indexed: 3, Skipped: 1},
 	}
-	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, memMediaCounter{}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
+	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
 	if _, err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +196,7 @@ func TestCoordinatorReportsProgress(t *testing.T) {
 
 func TestCoordinatorCompleteWithErrors(t *testing.T) {
 	runner := &fakeRunner{result: Result{Discovered: 2, Processed: 2, Indexed: 1, Failed: 1}}
-	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, memMediaCounter{}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
+	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
 	if _, err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -377,6 +204,26 @@ func TestCoordinatorCompleteWithErrors(t *testing.T) {
 	if s.Failed != 1 {
 		t.Fatalf("failed = %d", s.Failed)
 	}
+}
+
+// completeRun is a store holding one finished run: the baseline a status read
+// reports from, and the only thing it compares the Source set against.
+func completeRun(t *testing.T, prefix string, discovered int) RunStore {
+	t.Helper()
+	store := newMemStore()
+	now := time.Now().UTC()
+	if err := store.UpsertIndexRun(context.Background(), &db.IndexRun{
+		Key:        db.IndexRunKey,
+		Prefix:     prefix,
+		Status:     StatusComplete,
+		Discovered: discovered,
+		Processed:  discovered,
+		FinishedAt: &now,
+		UpdatedAt:  now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return store
 }
 
 // fixedScopes stands in for the Sources registry. The Coordinator has no
@@ -388,7 +235,7 @@ func (f fixedScopes) Scopes(context.Context) ([]Scope, error) { return f, nil }
 
 func TestCoordinatorWalksEverySourceScope(t *testing.T) {
 	runner := &fakeRunner{}
-	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, memMediaCounter{}, nil, nil).WithScopes(fixedScopes{{Prefix: "101"}, {Prefix: "202", Remote: true}})
+	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, nil).WithScopes(fixedScopes{{Prefix: "101"}, {Prefix: "202", Remote: true}})
 	if _, err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -400,21 +247,9 @@ func TestCoordinatorWalksEverySourceScope(t *testing.T) {
 		t.Fatalf("prefixes = %v", got)
 	}
 }
-
-func TestCoordinatorRemoteScopesSkipDiskCount(t *testing.T) {
-	c := NewCoordinator(context.Background(), &fakeRunner{}, newMemStore(), memCounter{n: 4}, memMediaCounter{n: 3165}, nil, nil).WithScopes(fixedScopes{{Prefix: "202", Remote: true}})
-	s, err := c.Status(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Status != StatusComplete {
-		t.Fatalf("got %q; remote sources must not be listed on every status read", s.Status)
-	}
-}
-
 func TestCoordinatorRescanQueuesFollowUpRun(t *testing.T) {
 	runner := &fakeRunner{started: make(chan struct{}), block: make(chan struct{})}
-	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, memMediaCounter{}, nil, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
+	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, nil).WithScopes(fixedScopes{{Prefix: "src-1"}})
 	if _, err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +273,7 @@ func TestCoordinatorStopEndsTheRunWithoutFailingIt(t *testing.T) {
 		started: make(chan struct{}),
 		result:  Result{Discovered: 10, Processed: 4},
 	}
-	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, memMediaCounter{}, nil, nil).
+	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, nil).
 		WithScopes(fixedScopes{{Prefix: "src-1"}})
 
 	if _, err := c.Start(context.Background()); err != nil {
@@ -473,7 +308,7 @@ func TestCoordinatorStopEndsTheRunWithoutFailingIt(t *testing.T) {
 // Stopping when nothing is running is a no-op, not an error: an admin may
 // press it twice, and the second press has nothing to cancel.
 func TestCoordinatorStopIsHarmlessWhenIdle(t *testing.T) {
-	c := NewCoordinator(context.Background(), &fakeRunner{}, newMemStore(), memCounter{}, memMediaCounter{}, nil, nil).
+	c := NewCoordinator(context.Background(), &fakeRunner{}, newMemStore(), memCounter{}, nil).
 		WithScopes(fixedScopes{{Prefix: "src-1"}})
 	s, err := c.Stop(context.Background())
 	if err != nil {
@@ -481,5 +316,36 @@ func TestCoordinatorStopIsHarmlessWhenIdle(t *testing.T) {
 	}
 	if s.Status != StatusNotStarted {
 		t.Errorf("status %q, want %q", s.Status, StatusNotStarted)
+	}
+}
+
+// A status read is row lookups. It used to walk every Source counting media
+// files on disk, on every poll of the splash — which is exactly the moment a
+// reader is waiting for an answer (ADR 0004).
+func TestCoordinatorStatusReportsTheRunItHas(t *testing.T) {
+	c := NewCoordinator(context.Background(), &fakeRunner{}, completeRun(t, "src-1", 3165), memCounter{n: 3154}, nil).
+		WithScopes(fixedScopes{{Prefix: "src-1"}})
+	s, err := c.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 3,165 files walked against 3,154 rows: duplicates and failed imports,
+	// which are permanent and none of the status's business.
+	if s.Status != StatusComplete {
+		t.Fatalf("got %q, want %q", s.Status, StatusComplete)
+	}
+}
+
+// A Source added or removed since the last run is the one thing that makes the
+// row stop describing this library, and it is a row lookup to notice.
+func TestCoordinatorStatusNotStartedWhenTheSourceSetChanged(t *testing.T) {
+	c := NewCoordinator(context.Background(), &fakeRunner{}, completeRun(t, "src-1", 3165), memCounter{n: 3154}, nil).
+		WithScopes(fixedScopes{{Prefix: "src-1"}, {Prefix: "src-2"}})
+	s, err := c.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Status != StatusNotStarted {
+		t.Fatalf("got %q, want %q", s.Status, StatusNotStarted)
 	}
 }

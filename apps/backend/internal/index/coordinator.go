@@ -49,14 +49,6 @@ type OwnerPhotoCounter interface {
 	CountPhotos(ctx context.Context) (int64, error)
 }
 
-type PrefixMediaCounter interface {
-	CountMediaPrefix(ctx context.Context, prefix string) (int, error)
-}
-
-type OriginalsProber interface {
-	RecentOriginalsMissing(ctx context.Context) (bool, error)
-}
-
 // Scope is one storage prefix an Index run walks — one per Source.
 type Scope struct {
 	Prefix string
@@ -87,8 +79,6 @@ type Coordinator struct {
 	runner  JobRunner
 	store   RunStore
 	counter OwnerPhotoCounter
-	media   PrefixMediaCounter
-	library OriginalsProber
 	scopes  ScopeResolver
 	log     *slog.Logger
 
@@ -108,7 +98,7 @@ type job struct {
 	cancel  context.CancelFunc
 }
 
-func NewCoordinator(ctx context.Context, runner JobRunner, store RunStore, counter OwnerPhotoCounter, media PrefixMediaCounter, library OriginalsProber, log *slog.Logger) *Coordinator {
+func NewCoordinator(ctx context.Context, runner JobRunner, store RunStore, counter OwnerPhotoCounter, log *slog.Logger) *Coordinator {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -117,8 +107,6 @@ func NewCoordinator(ctx context.Context, runner JobRunner, store RunStore, count
 		runner:  runner,
 		store:   store,
 		counter: counter,
-		media:   media,
-		library: library,
 		log:     log,
 		jobs:    make(map[string]*job),
 		slot:    make(chan struct{}, 1),
@@ -203,12 +191,9 @@ func (c *Coordinator) Status(ctx context.Context) (Status, error) {
 				return Status{}, err
 			}
 		}
-		// "The library grew since the last run" is a claim about a run that
-		// *finished*. A stopped or failed one has to report itself instead, or
-		// stopping a scan would read as a library that was never indexed —
-		// and `discovered` from a half-run always looks like growth.
-		settled := run.Status == StatusComplete || run.Status == StatusCompleteWithErrors
-		if run.Prefix != prefix || (settled && c.shouldRescan(ctx, scopes, run)) {
+		// A changed Source set is the one thing that makes the last run stop
+		// describing this library. It is a row lookup, not a disk walk.
+		if run.Prefix != prefix {
 			return idle, nil
 		}
 		s := statusFromRun(run, prefix)
@@ -220,78 +205,12 @@ func (c *Coordinator) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	// No run row: nothing says how many files the library was built from, so
-	// the growth probe has no baseline and is skipped (see shouldRescan).
-	if n > 0 && !c.shouldRescan(ctx, scopes, nil) {
+	// No run row, but rows in the catalog: a library indexed by the CLI, which
+	// writes no run. Report what it holds rather than claiming nothing.
+	if n > 0 {
 		return Status{Status: StatusComplete, Prefix: prefix, Sources: len(scopes)}, nil
 	}
 	return idle, nil
-}
-
-// shouldRescan reports whether the library on disk has moved out from under
-// the last run, which is what turns a `complete` row back into `not_started`
-// and makes the splash start a run by itself (ADR 0004).
-//
-// It asks two questions. Have recent originals gone? And has a folder grown?
-//
-// The second one used to compare the files on disk against the number of rows
-// in `photos`, and those two counts are not supposed to be equal. Dedup is a
-// unique index on `hash` alone (ADR 0020), so the same bytes in two folders
-// are one row; a file that cannot be imported is no row at all; a soft-deleted
-// row whose file is still there is another. Every one of those makes disk
-// exceed rows *permanently*, so a library of 11,000 photos with any duplicates
-// in it reported `not_started` on every single status read and reindexed
-// itself on every page load.
-//
-// The baseline is now the file count the last run actually walked, which is
-// the same thing being counted — duplicates, failures and all. A run that
-// walked 11,008 files is not out of date because the catalog holds 11,000
-// rows; it is out of date when the 11,008 becomes 11,009.
-//
-// `run` is the last recorded run, or nil when there is none. Without one there
-// is no baseline and the growth probe is skipped rather than guessed at: a
-// library indexed by the CLI reports what it is, instead of rescanning forever
-// because of its own duplicates.
-func (c *Coordinator) shouldRescan(ctx context.Context, scopes []Scope, run *db.IndexRun) bool {
-	n, err := c.counter.CountPhotos(ctx)
-	if err != nil {
-		return false
-	}
-	if c.library != nil && n > 0 {
-		missing, err := c.library.RecentOriginalsMissing(ctx)
-		if err == nil && missing {
-			return true
-		}
-	}
-	return c.libraryGrew(ctx, scopes, run)
-}
-
-// libraryGrew compares the media files on disk now against the number the last
-// run walked.
-//
-// It compares like with like or not at all. A remote Source is deliberately
-// not listed on every status read — that is a full network listing per page
-// load — but the last run *did* walk it and counted it in `Discovered`, so
-// with one in the library the two numbers are not comparable and the probe
-// stands down. Growth in a remote Source was never detected here anyway; the
-// Sync button is how a reader asks for that.
-func (c *Coordinator) libraryGrew(ctx context.Context, scopes []Scope, run *db.IndexRun) bool {
-	if c.media == nil || run == nil {
-		return false
-	}
-	disk := 0
-	for _, s := range scopes {
-		if s.Remote {
-			return false
-		}
-		k, err := c.media.CountMediaPrefix(ctx, s.Prefix)
-		if err != nil {
-			// An unreadable folder is not a grown one.
-			return false
-		}
-		disk += k
-	}
-	return disk > run.Discovered
 }
 
 func (c *Coordinator) Start(ctx context.Context) (Status, error) {

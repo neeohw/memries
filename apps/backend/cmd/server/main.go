@@ -88,10 +88,8 @@ func main() {
 	// with no swap, and a crash in cgo took the server with it (ADR 0004).
 	// This Indexer stays for the per-prefix media counts the status heuristic
 	// reads, which only walk directory entries.
-	idx := &index.Indexer{Store: reg, DB: dbc, Thumb: tg, Log: log}
 	runner := &index.ExecRunner{Config: path, Log: log}
-	lib := index.Library{Photos: dbc, Store: reg}
-	coord := index.NewCoordinator(ctx, runner, dbc, dbc, idx, lib, log).WithScopes(reg)
+	coord := index.NewCoordinator(ctx, runner, dbc, dbc, log).WithScopes(reg)
 	if err := coord.Reconcile(ctx); err != nil {
 		log.Error("index reconcile", "err", err)
 		os.Exit(1)

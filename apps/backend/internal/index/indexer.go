@@ -431,17 +431,6 @@ func lookupPhoto(p *db.Photo, err error) (*db.Photo, error) {
 	return nil, err
 }
 
-func (i *Indexer) CountMediaPrefix(ctx context.Context, prefix string) (int, error) {
-	var n int
-	err := i.Store.Walk(ctx, prefix, func(o storage.ObjectInfo) error {
-		if isMedia(o.Key) {
-			n++
-		}
-		return nil
-	})
-	return n, err
-}
-
 func isMedia(key string) bool { return IsMedia(key) }
 
 // IsMedia reports whether a key is a file this indexer would take.
