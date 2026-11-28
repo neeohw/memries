@@ -4,6 +4,7 @@ import { BottomNavigation, NavButtons } from './BottomNavigation';
 import { AccountButton } from './AccountButton';
 import { SettingsButton } from './SettingsButton';
 import { ThemeToggle } from './ThemeToggle';
+import { MemriesLogo } from './Logo';
 import { TopHeader } from './TopHeader';
 import { useI18n } from '../i18n/I18nProvider';
 
@@ -33,16 +34,10 @@ export function AppShell({
         className="relative z-30 hidden w-16 shrink-0 flex-col items-center justify-between border-r border-plum/5 py-4 min-[800px]:flex"
       >
         <div className="flex w-full flex-col items-center gap-6">
-          <span
-            className="grid h-9 w-9 place-items-center rounded-2xl bg-surface/80 shadow-soft"
-            title="Memries"
-          >
-            <span
-              className="h-4 w-4 rounded-full bg-gradient-to-br from-peach to-blush"
-              aria-hidden
-            />
-            <span className="sr-only">Memries</span>
-          </span>
+          {/* No chip behind it: the mark is already a frame, and a rounded
+              square inside a rounded square reads as two frames. It carries
+              its own name here, because the rail shows no text. */}
+          <MemriesLogo title="Memries" className="h-9 w-9 shrink-0" />
           <nav aria-label={t('nav.main')} className="w-full">
             <NavButtons tab={tab} onChange={onTabChange} orientation="vertical" />
           </nav>
