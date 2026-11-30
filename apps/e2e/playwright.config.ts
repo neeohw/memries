@@ -44,6 +44,9 @@ export default defineConfig({
     {
       name: 'chromium-touch',
       use: { ...devices['Pixel 5'], hasTouch: true },
+      // playwright-bdd puts a scenario's tags in the test title, so this is
+      // how a gesture that needs a mouse or trackpad stays off the phone.
+      grepInvert: /@pointer/,
     },
   ],
   webServer: {

@@ -20,4 +20,4 @@ Feature: Library navigation
     When I group memories by "Week"
     And I scroll until I see the memory from "Wednesday, 15 March 2023"
     And I go back to today
-    Then the current period should be "31 Aug – 6 Sep 2026"
+    Then the current period should be "31 Aug – 6 Sept 2026"

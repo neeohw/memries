@@ -108,6 +108,24 @@ export async function openTab(page: Page, tab: string) {
   await page.getByRole('button', { name: tab, exact: true }).filter({ visible: true }).click();
 }
 
+/**
+ * Opens the Folders page, which is not a tab.
+ *
+ * The reading tabs — Memories, Favorites, Albums — are in the rail. The admin
+ * area is behind the gear, labelled "Server settings" (ADR 0024), and the
+ * Folders page is all it contains. These steps used to click a `Folders` tab
+ * and had gone on doing so since that change: the click waited out its own
+ * timeout against a button that is not in the document, which reported as a
+ * scan that never reported progress.
+ */
+export async function openFolders(page: Page) {
+  await page
+    .getByRole('button', { name: 'Server settings' })
+    .filter({ visible: true })
+    .first()
+    .click();
+}
+
 export function photoByDay(page: Page, day: string): Locator {
   return page.getByRole('button', {
     name: new RegExp(`Open (favorited )?photo, ${escapeRegExp(day)}`),
