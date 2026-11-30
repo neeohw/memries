@@ -29,11 +29,53 @@ const cacheRoot = join(e2eRoot, '.work', 'cache');
 const dbRoot = join(e2eRoot, '.work', 'db');
 const NO_EXIF_WHEN = new Date('2023-03-15T09:00:00.000Z');
 
+/**
+ * Every fixture is a solid colour, 48x48 unless it says otherwise.
+ *
+ * Two say otherwise, and they are the only ones whose shape is the point.
+ * `wide.jpg` and `tall.jpg` are 16:9 and 9:16, far enough from square to be
+ * worth turning, which is what the viewer does when a photo's shape disagrees
+ * with the screen's. At 48x48 nothing is ever turned and nothing peeks in
+ * from the side, so the behaviour was unreachable from the suite: it was
+ * verified by hand against throwaway files that no longer exist.
+ *
+ * Their dates sit inside 17-23 August 2026 deliberately. That week and that
+ * month already have photos, so no new period heading appears and no new year
+ * reaches the scrubber — the timeline, navigation and scrubber scenarios go
+ * on asserting the same labels. What does change is the capture order, which
+ * capture.feature lists in full.
+ */
 export const FIXTURES = [
   { file: 'path.jpg', datetime: '2026:08:31 10:00:00', rgb: [200, 48, 48] },
   { file: 'week-late.jpg', datetime: '2026:08:26 10:00:00', rgb: [220, 140, 40] },
   { file: 'yesterday.jpg', datetime: '2026:08:25 10:00:00', rgb: [200, 90, 90] },
   { file: 'week-start.jpg', datetime: '2026:08:24 10:00:00', rgb: [220, 200, 48] },
+  {
+    file: 'tall.jpg',
+    datetime: '2026:08:21 10:00:00',
+    rgb: [90, 110, 210],
+    width: 900,
+    height: 1600,
+  },
+  {
+    file: 'wide.jpg',
+    datetime: '2026:08:20 10:00:00',
+    rgb: [210, 150, 70],
+    width: 1600,
+    height: 900,
+  },
+  // Stored landscape, tagged to display portrait. The catalog ends up holding
+  // the upright 900x1600 and the thumbnail is baked that way, so only the
+  // original still needs turning — the one case where the viewer's two sources
+  // disagree about a photo's shape.
+  {
+    file: 'turned.jpg',
+    datetime: '2026:08:18 10:00:00',
+    rgb: [120, 190, 120],
+    width: 1600,
+    height: 900,
+    orientation: 6,
+  },
   { file: 'last-week.jpg', datetime: '2026:08:19 10:00:00', rgb: [180, 120, 40] },
   { file: 'july.jpg', datetime: '2026:07:15 10:00:00', rgb: [40, 160, 80] },
   { file: 'june.jpg', datetime: '2026:06:10 10:00:00', rgb: [48, 180, 140] },
@@ -43,9 +85,7 @@ export const FIXTURES = [
   { file: 'no-exif.jpg', datetime: null, rgb: [140, 48, 180] },
 ];
 
-function solidJpeg(r, g, b) {
-  const width = 48;
-  const height = 48;
+function solidJpeg(r, g, b, width = 48, height = 48) {
   const data = Buffer.alloc(width * height * 4);
   for (let i = 0; i < width * height; i += 1) {
     const o = i * 4;
@@ -67,13 +107,26 @@ function asciiField(tag, text, dataOffset) {
   return { entry, bytes };
 }
 
-/** APP1 Exif IFD that goexif can read (piexifjs + jpeg-js is not). */
-function withDateTimeOriginal(jpegBuf, datetime) {
+/**
+ * APP1 Exif block that goexif can read (piexifjs + jpeg-js is not).
+ *
+ * IFD0 carries Orientation when one is asked for, and always points at an Exif
+ * sub-IFD holding DateTimeOriginal. Orientation is what lets a fixture
+ * disagree with its own thumbnail: the indexer bakes the rotation into the
+ * thumbnails and drops the tag, while /api/original streams the file as it is,
+ * tag and all, for the browser to apply. A photo stored landscape and tagged
+ * to display portrait is the only way the suite can see that difference.
+ *
+ * Tags within an IFD must ascend, and 0x0112 sorts before 0x8769, so
+ * Orientation is written first when it is there at all.
+ */
+function withExif(jpegBuf, datetime, orientation) {
   if (jpegBuf[0] !== 0xff || jpegBuf[1] !== 0xd8) {
     throw new Error('expected JPEG SOI');
   }
+  const turned = Number.isInteger(orientation) && orientation > 1;
   const tiffHeaderSize = 8;
-  const ifd0Count = 1;
+  const ifd0Count = turned ? 2 : 1;
   const ifd0 = tiffHeaderSize;
   const ifd0Next = ifd0 + 2 + 12 * ifd0Count;
   const exifIfd = ifd0Next + 4;
@@ -86,10 +139,19 @@ function withDateTimeOriginal(jpegBuf, datetime) {
   tiff.writeUInt16LE(42, 2);
   tiff.writeUInt32LE(ifd0, 4);
   tiff.writeUInt16LE(ifd0Count, ifd0);
-  tiff.writeUInt16LE(0x8769, ifd0 + 2); // ExifOffset
-  tiff.writeUInt16LE(4, ifd0 + 4);
-  tiff.writeUInt32LE(1, ifd0 + 6);
-  tiff.writeUInt32LE(exifIfd, ifd0 + 10);
+  let entry = ifd0 + 2;
+  if (turned) {
+    tiff.writeUInt16LE(0x0112, entry); // Orientation
+    tiff.writeUInt16LE(3, entry + 2); // SHORT
+    tiff.writeUInt32LE(1, entry + 4);
+    // A SHORT lives in the low half of the four-byte value field.
+    tiff.writeUInt16LE(orientation, entry + 8);
+    entry += 12;
+  }
+  tiff.writeUInt16LE(0x8769, entry); // ExifOffset
+  tiff.writeUInt16LE(4, entry + 2); // LONG
+  tiff.writeUInt32LE(1, entry + 4);
+  tiff.writeUInt32LE(exifIfd, entry + 8);
   tiff.writeUInt32LE(0, ifd0Next);
   tiff.writeUInt16LE(exifCount, exifIfd);
   dateField.entry.copy(tiff, exifIfd + 2);
@@ -116,9 +178,9 @@ function fixtureByName(file) {
 export async function writeFixture(spec, datetime = spec.datetime) {
   await mkdir(photosDir, { recursive: true });
   const dest = join(photosDir, spec.file);
-  let body = solidJpeg(...spec.rgb);
+  let body = solidJpeg(...spec.rgb, spec.width, spec.height);
   if (datetime) {
-    body = withDateTimeOriginal(body, datetime);
+    body = withExif(body, datetime, spec.orientation);
   }
   await writeFile(dest, body);
   if (!datetime) {
