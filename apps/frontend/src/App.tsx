@@ -7,6 +7,7 @@ import { FavoritesView } from './components/FavoritesView';
 import { IndexingScreen } from './components/IndexingScreen';
 import { PhotoActionsMenu } from './components/PhotoActionsMenu';
 import { PhotoViewer } from './components/PhotoViewer';
+import { enterFullscreen, exitFullscreen, wantsFullscreenViewer } from './lib/fullscreen';
 import { SourcesView } from './components/SourcesView';
 import { Timeline } from './components/Timeline';
 import {
@@ -229,6 +230,11 @@ function Library() {
 
   const openPhoto = (photo: Photo, origin: HTMLElement, list: Photo[]) => {
     setLastFocus(origin);
+    // Here and nowhere else: the browser grants fullscreen only from a user
+    // gesture, and this runs inside the tap that opened the photo. Reacting to
+    // a rotation instead would be refused, which is why the address bar cannot
+    // simply be made to go away on turning the phone.
+    if (wantsFullscreenViewer()) enterFullscreen();
     // Opening a photo from year view also zooms the timeline to the week
     // around it, so the list to arrow through is the feed that change is
     // fetching rather than the year sample that was clicked (ADR 0031).
@@ -242,6 +248,7 @@ function Library() {
   };
 
   const closeViewer = () => {
+    exitFullscreen();
     setViewer(null);
     lastFocus?.focus();
   };

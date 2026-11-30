@@ -6,6 +6,7 @@ import { photoViewerAlt } from '../lib/photoName';
 import { VideoStage } from './VideoStage';
 import { viewerFallbackSrc } from '../lib/photoSrc';
 import { resolveViewerGesture } from '../lib/viewerGesture';
+import { rotatedFit, shouldRotatePhoto } from '../lib/viewerRotation';
 import type { Album, Photo } from '../models/photo';
 import {
   AlbumIcon,
@@ -66,6 +67,8 @@ export function PhotoViewer({
   const dragRef = useRef({ x: 0, y: 0 });
   const closingRef = useRef(false);
   const [drag, setDrag] = useState({ x: 0, y: 0 });
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
   const favoriteLabel = photo?.favorite
     ? t('selection.removeFromFavorites')
     : t('selection.addToFavorites');
@@ -161,10 +164,40 @@ export function PhotoViewer({
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  /**
+   * The stage's own box, for sizing a turned photo.
+   *
+   * Measured rather than derived: the stage is what is left after the header,
+   * the padding and the arrows, and that changes with the viewport, the
+   * orientation and which layout the header is in.
+   */
+  useLayoutEffect(() => {
+    const node = stageRef.current;
+    if (!node) return;
+    const read = () => {
+      const box = node.getBoundingClientRect();
+      setStageBox({ w: Math.round(box.width), h: Math.round(box.height) });
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(read);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   useLayoutEffect(() => {
     const img = imgRef.current;
     const card = originRef.current;
-    if (!img || !card || reducedMotion) {
+    // The open morph flies the card's rectangle to the image's, in screen
+    // coordinates. A turned image is in a rotated frame, where that
+    // translation points somewhere else entirely, so the morph is skipped and
+    // the photo simply appears. Decided from the viewport rather than from
+    // `stageBox`, which is a state value this effect would race.
+    const willRotate = shouldRotatePhoto(photos[index], {
+      w: window.innerWidth,
+      h: window.innerHeight,
+    });
+    if (!img || !card || reducedMotion || willRotate) {
       setMotion(reducedMotion ? 'reduced' : 'open');
       return;
     }
@@ -210,6 +243,20 @@ export function PhotoViewer({
     : drag.x
       ? `translateX(${drag.x}px)`
       : undefined;
+
+  // A quarter turn for a photo the screen is the wrong shape for, so a
+  // landscape photo on an upright phone uses the long axis of the glass.
+  const rotated = shouldRotatePhoto(photo, {
+    w: stageBox.w || window.innerWidth,
+    h: stageBox.h || window.innerHeight,
+  });
+  const fit = rotated && stageBox.w && stageBox.h ? rotatedFit(stageBox) : null;
+  // The rotation goes last, so it is applied first and the drag's translation
+  // stays in screen coordinates — a sideways swipe moves the photo sideways on
+  // the glass whichever way the picture is facing.
+  const imageTransform = rotated
+    ? `${dragTransform ? `${dragTransform} ` : ''}rotate(90deg)`
+    : dragTransform;
 
   return (
     <>
@@ -330,7 +377,9 @@ export function PhotoViewer({
               <ChevronLeftIcon className="h-5 w-5" />
             </button>
             <div
+              ref={stageRef}
               data-viewer-stage
+              data-viewer-rotated={rotated || undefined}
               className="relative flex min-h-0 min-w-0 flex-1 touch-none items-center justify-center overflow-hidden"
               onPointerDown={(event) => {
                 if (closingRef.current) return;
@@ -387,7 +436,14 @@ export function PhotoViewer({
                   className={`max-h-full max-w-full rounded-2xl object-contain shadow-lift ${
                     !reducedMotion && motion === 'navigating' ? 'photo-crossfade' : ''
                   }`}
-                  style={{ transform: dragTransform }}
+                  style={{
+                    transform: imageTransform,
+                    // A turned element is measured in its own unturned box, so
+                    // the limits swap to fill the stage after the turn.
+                    ...(fit
+                      ? { maxWidth: `${fit.maxWidth}px`, maxHeight: `${fit.maxHeight}px` }
+                      : null),
+                  }}
                   onError={() => {
                     const fallback = viewerFallbackSrc(photo);
                     if (src !== fallback) setSrc(fallback);
