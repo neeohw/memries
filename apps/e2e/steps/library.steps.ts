@@ -16,6 +16,7 @@ import {
   runPrepareFixtures,
   scrollTimeline,
   signIn,
+  stepPhoto,
 } from './fixtures';
 
 const originalRequests = new WeakMap<Page, string[]>();
@@ -264,11 +265,11 @@ When('I add the viewer photo to album {string}', async ({ page }, name: string) 
 });
 
 When('I go to the next photo', async ({ page }) => {
-  await page.getByRole('button', { name: 'Next photo' }).click();
+  await stepPhoto(page, 'next');
 });
 
 When('I go to the previous photo', async ({ page }) => {
-  await page.getByRole('button', { name: 'Previous photo' }).click();
+  await stepPhoto(page, 'previous');
 });
 
 When('I close the photo viewer', async ({ page }) => {

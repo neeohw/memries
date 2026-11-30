@@ -126,6 +126,45 @@ export async function openFolders(page: Page) {
     .click();
 }
 
+/** A pointer drag across the viewer's stage, which is what a swipe is. */
+export async function dragViewer(page: Page, dx: number, dy: number) {
+  const stage = page.locator('[data-viewer-stage]');
+  await expect(stage).toBeVisible();
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('viewer stage has no box');
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 8 });
+  await page.mouse.up();
+}
+
+/**
+ * Moves to the neighbouring photo however this device offers it.
+ *
+ * The arrows are visually hidden on a touchscreen, because a phone swipes
+ * (apps/frontend/src/styles/app.css). They stay in the accessibility tree, so
+ * the locator still finds one — but it is a 1px box underneath the stage, and
+ * clicking it fails with "[data-viewer-stage] intercepts pointer events"
+ * rather than with anything that names the real situation.
+ *
+ * The step is the reader's intent. Which mechanism serves it is the device's
+ * business, so this asks the button whether it is really on screen and swipes
+ * when it is not.
+ */
+export async function stepPhoto(page: Page, direction: 'next' | 'previous') {
+  const button = page.getByRole('button', {
+    name: direction === 'next' ? 'Next photo' : 'Previous photo',
+  });
+  const box = await button.boundingBox();
+  if (box && box.width > 8 && box.height > 8) {
+    await button.click();
+    return;
+  }
+  await dragViewer(page, direction === 'next' ? -90 : 90, 0);
+}
+
 export function photoByDay(page: Page, day: string): Locator {
   return page.getByRole('button', {
     name: new RegExp(`Open (favorited )?photo, ${escapeRegExp(day)}`),
