@@ -9,7 +9,10 @@ Feature: Capture time
       | Wednesday, 26 August 2026  |
       | Tuesday, 25 August 2026    |
       | Monday, 24 August 2026     |
+      | Friday, 21 August 2026     |
+      | Thursday, 20 August 2026   |
       | Wednesday, 19 August 2026  |
+      | Tuesday, 18 August 2026    |
       | Wednesday, 15 July 2026    |
       | Wednesday, 10 June 2026    |
       | Sunday, 12 April 2026      |
