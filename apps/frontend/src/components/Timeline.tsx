@@ -58,17 +58,34 @@ export function seekIndex(
  * edge, and `findStartIndex` keeps naming a period the reader has already
  * scrolled past. Reaching the end of a library and being told you are looking
  * at a later month is simply wrong, so name the last group on screen instead.
+ *
+ * "At the end" is measured on the scrollport, not on virtua's `scrollSize`.
+ * That number is measured rows plus an estimate for the rest, and the estimate
+ * need not converge: on a phone the browser reported a gap of exactly 0 while
+ * virtua's arithmetic stayed wide enough that this branch never ran. The
+ * reader saw March 2023 on screen and an indicator reading October 2025 —
+ * which also made tapping a year on the scrubber look broken, because the jump
+ * worked and only the label disagreed.
  */
 export function currentGroupIndex(
-  handle: Pick<VListHandle, 'scrollSize' | 'viewportSize' | 'scrollOffset' | 'findEndIndex'> | null,
+  handle: Pick<VListHandle, 'findEndIndex'> | null,
   startIndex: number,
+  scroller: Pick<HTMLElement, 'scrollHeight' | 'clientHeight' | 'scrollTop'> | null,
+  lastGroupIndex: number,
 ): number {
-  if (!handle) return startIndex;
+  if (!handle || !scroller) return startIndex;
   // A fractional device pixel ratio leaves the arithmetic a hair short of the
   // exact end, so the comparison needs a tolerance rather than equality.
-  const atEnd = handle.scrollSize - handle.viewportSize - handle.scrollOffset <= 2;
+  const atEnd = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 2;
   if (!atEnd) return startIndex;
-  const end = handle.findEndIndex();
+  // Clamped, because the list holds one more child than there are groups: the
+  // load-more marker sits after them. At the end of the list that marker is
+  // what findEndIndex names, and an index past the last group used to read as
+  // `groups[end]` being undefined — so the caller skipped the update and the
+  // label kept whatever the previous scroll event had left there. That is the
+  // same wrong label this function exists to prevent, arrived at by a
+  // different route.
+  const end = Math.min(handle.findEndIndex(), lastGroupIndex);
   return end > startIndex ? end : startIndex;
 }
 
@@ -154,6 +171,7 @@ export function Timeline({
   const [activeLabel, setActiveLabel] = useState(groups[0]?.label ?? '');
   const [periodDirection, setPeriodDirection] = useState<'older' | 'newer'>('older');
   const [scrolling, setScrolling] = useState(false);
+  const listWrapRef = useRef<HTMLDivElement | null>(null);
   const [showToday, setShowToday] = useState(false);
   const startIndexRef = useRef(0);
   const lastOffsetRef = useRef(0);
@@ -298,6 +316,31 @@ export function Timeline({
     window.clearTimeout(scrollIdleRef.current);
     scrollIdleRef.current = window.setTimeout(() => setScrolling(false), 340);
   }, [reducedMotion]);
+
+  /**
+   * The element that actually scrolls.
+   *
+   * Needed for one question virtua cannot answer: whether the list is at its
+   * end. `scrollSize` is virtua's own sum of measured rows plus estimates for
+   * the rest, and the estimate does not have to converge — measured on a
+   * phone, the browser reported `scrollHeight - clientHeight - scrollTop === 0`
+   * while virtua's arithmetic stayed far enough off that `atEnd` never became
+   * true. The browser's three numbers are the truth and cost nothing to read.
+   *
+   * VList's own root is the scrollport and the wrapper's only child, so that
+   * is the first guess; the search is the fallback in case that changes.
+   */
+  const scrollerEl = useCallback((): HTMLElement | null => {
+    const wrap = listWrapRef.current;
+    if (!wrap) return null;
+    const first = wrap.firstElementChild as HTMLElement | null;
+    if (first && first.scrollHeight - first.clientHeight > 8) return first;
+    return (
+      [...wrap.querySelectorAll<HTMLElement>('*')].find(
+        (node) => node.scrollHeight - node.clientHeight > 8,
+      ) ?? null
+    );
+  }, []);
 
   useEffect(() => () => window.clearTimeout(scrollIdleRef.current), []);
 
@@ -503,12 +546,20 @@ export function Timeline({
                 data-timeline
                 data-group-count={groups.length}
                 data-timeline-motion={reducedMotion ? 'none' : 'fade-rise'}
-                // Keep tiles out from under the scrubber's track; justifyRows
-                // measures the container, so the rows reflow to the new width.
-                className={`h-full ${hasScrubber ? 'pr-7' : ''} ${
+                // Keep tiles out from under the scrubber; justifyRows measures
+                // the container, so the rows reflow to the new width.
+                //
+                // Two values, because this reserve is only half of the gap: the
+                // sections add their own `px-3`, or `px-5` from 640px up. The
+                // scrubber paints 47px in from the right edge — the year labels
+                // reach further left than the 32px track they sit in — so 28px
+                // plus the wider gutter clears it on a desktop and fell 8px
+                // short on a phone, where the year sat on top of a photo.
+                className={`h-full ${hasScrubber ? 'pr-9 min-[640px]:pr-7' : ''} ${
                   reducedMotion ? '' : 'animate-fade-rise'
                 }`}
                 ref={(node) => {
+                  listWrapRef.current = node;
                   if (!node) return;
                   // Test seam driven by apps/e2e/steps/fixtures.ts.
                   Object.assign(node, { __scrollToGroup: scrollToGroup });
@@ -528,7 +579,9 @@ export function Timeline({
                     }
                     if (Math.abs(offset - lastOffsetRef.current) > 2) markScrolling();
                     lastOffsetRef.current = offset;
-                    const label = groups[currentGroupIndex(handle, start)]?.label;
+                    const label =
+                      groups[currentGroupIndex(handle, start, scrollerEl(), groups.length - 1)]
+                        ?.label;
                     if (label) setActiveLabel(label);
                     if (start >= Math.max(0, groups.length - 2)) requestNextPage();
                   }}
