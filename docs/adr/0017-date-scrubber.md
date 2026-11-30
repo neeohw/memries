@@ -37,6 +37,17 @@ exactly the right shape for a scrubber track.
 
 ## Decision
 
+### The list reserves what the scrubber paints, which is wider than the track
+
+The track is 32px, but a year label sits to the left of its tick inside it, so
+the column paints about 47px in from the right edge. The list reserved 28px and
+relied on its own gutter for the rest — `px-5` from 640px up, which covered it,
+and `px-3` below, which left the newest year sitting on top of a photo by 7px.
+The reserve is now 36px on a narrow viewport and the measured clearance matches
+the desktop's. Worth stating because the two numbers are in different files:
+change the label's type size or the tick's width and this reserve has to move
+with it.
+
 ### The track is a date↔position mapping, not a scroll model
 
 `lib/scrubberScale.ts` builds the track from the month histogram and offers

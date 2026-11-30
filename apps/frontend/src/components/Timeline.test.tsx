@@ -345,23 +345,19 @@ describe('Timeline landing on an anchor it was mounted with', () => {
 });
 
 describe('currentGroupIndex', () => {
-  const handle = (over: {
-    scrollSize: number;
-    viewportSize: number;
-    scrollOffset: number;
-    endIndex: number;
-  }) => ({
-    scrollSize: over.scrollSize,
-    viewportSize: over.viewportSize,
-    scrollOffset: over.scrollOffset,
-    findEndIndex: () => over.endIndex,
-  });
+  const handle = (endIndex: number) => ({ findEndIndex: () => endIndex });
+  // The browser's three numbers, which is what the function reads now: virtua's
+  // own scrollSize is measured rows plus an estimate for the rest, and the
+  // estimate does not have to converge.
+  const port = (over: { scrollHeight: number; clientHeight: number; scrollTop: number }) => over;
 
   it('names the group at the top of the viewport while there is room to scroll', () => {
     expect(
       currentGroupIndex(
-        handle({ scrollSize: 4000, viewportSize: 800, scrollOffset: 1200, endIndex: 7 }),
+        handle(7),
         3,
+        port({ scrollHeight: 4000, clientHeight: 800, scrollTop: 1200 }),
+        9,
       ),
     ).toBe(3);
   });
@@ -371,8 +367,10 @@ describe('currentGroupIndex', () => {
     // group still under the top edge and findStartIndex keeps naming it.
     expect(
       currentGroupIndex(
-        handle({ scrollSize: 4000, viewportSize: 800, scrollOffset: 3200, endIndex: 9 }),
+        handle(9),
         7,
+        port({ scrollHeight: 4000, clientHeight: 800, scrollTop: 3200 }),
+        9,
       ),
     ).toBe(9);
   });
@@ -380,8 +378,10 @@ describe('currentGroupIndex', () => {
   it('tolerates a fractional pixel short of the exact end', () => {
     expect(
       currentGroupIndex(
-        handle({ scrollSize: 4000, viewportSize: 800, scrollOffset: 3198.4, endIndex: 9 }),
+        handle(9),
         7,
+        port({ scrollHeight: 4000, clientHeight: 800, scrollTop: 3198.4 }),
+        9,
       ),
     ).toBe(9);
   });
@@ -389,13 +389,53 @@ describe('currentGroupIndex', () => {
   it('keeps the start group when the end index is not past it', () => {
     expect(
       currentGroupIndex(
-        handle({ scrollSize: 800, viewportSize: 800, scrollOffset: 0, endIndex: 0 }),
+        handle(0),
         2,
+        port({ scrollHeight: 800, clientHeight: 800, scrollTop: 0 }),
+        9,
       ),
     ).toBe(2);
   });
 
+  // The regression this signature exists for: the reader is at the end by the
+  // browser's reckoning, and nothing else gets a say.
+  it('names the last group even where virtua would still think there is room', () => {
+    expect(
+      currentGroupIndex(
+        handle(6),
+        5,
+        port({ scrollHeight: 2272, clientHeight: 547, scrollTop: 1725 }),
+        6,
+      ),
+    ).toBe(6);
+  });
+
+  // The list renders the load-more marker after the groups, so at the end of
+  // the list findEndIndex names an item that is not a group at all. Unclamped,
+  // the caller read groups[end] as undefined and left the stale label up.
+  it('never names an index past the last group', () => {
+    expect(
+      currentGroupIndex(
+        handle(7),
+        5,
+        port({ scrollHeight: 4000, clientHeight: 800, scrollTop: 3200 }),
+        6,
+      ),
+    ).toBe(6);
+  });
+
+  it('falls back to the start group without a scrollport to measure', () => {
+    expect(currentGroupIndex(handle(9), 4, null, 9)).toBe(4);
+  });
+
   it('falls back to the start group with no list handle', () => {
-    expect(currentGroupIndex(null, 4)).toBe(4);
+    expect(
+      currentGroupIndex(
+        null,
+        4,
+        port({ scrollHeight: 4000, clientHeight: 800, scrollTop: 3200 }),
+        9,
+      ),
+    ).toBe(4);
   });
 });

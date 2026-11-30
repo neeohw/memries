@@ -107,6 +107,33 @@ period while the list showed the newest one. A header that disagrees with the
 list under it is a worse bug than a 380ms overlap, and predicting where the
 list will land is not the header's job.
 
+### "At the end of the list" is measured on the scrollport
+
+The rule that the last group names the period, rather than whatever sits under
+the top edge after the scroll clamps, was written here and did not work. Two
+faults, stacked, and the first hid the second.
+
+`atEnd` came from virtua's `scrollSize - viewportSize - scrollOffset`.
+`scrollSize` is measured rows plus an estimate for the rest, and the estimate
+does not have to converge: measured on a phone, the browser reported a gap of
+exactly 0 while virtua's arithmetic stayed wide enough that the branch never
+ran. It now reads `scrollHeight`, `clientHeight` and `scrollTop` off the
+scrollport, which are the numbers the reader's scroll actually ends on.
+
+With the branch firing, the second fault surfaced. The list holds one child
+more than there are groups — the load-more marker sits after them — so at the
+end of the list `findEndIndex` names an item that is not a group. `groups[end]`
+was undefined, the caller skipped the update, and the label kept whatever the
+previous scroll event left there: the same wrong label, by another route. The
+index is clamped to the last group.
+
+Both were only visible on a narrow viewport, where rows are tall enough that
+the last few groups share a screen. The symptom was the one this ADR already
+calls worse than any animation glitch — scrolling to the oldest photo on a
+phone showed March 2023 on screen under an indicator reading October 2025 —
+and it made the scrubber look broken too: tapping a year did jump, and only
+the label disagreed, so the jump looked like it had failed.
+
 ### A period heading drills into itself
 
 Clicking "2026" in year view shows that year by month; clicking "August 2026"
