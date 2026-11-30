@@ -3,6 +3,7 @@ import {
   Given,
   Then,
   When,
+  openFolders,
   openTab,
   photoActionsDialog,
   photoByDay,
@@ -66,7 +67,7 @@ When('I switch the theme', async ({ page }) => {
 // is also where the run reports itself — the splash is a curtain over the
 // library's first page and knows nothing about indexing (ADR 0004).
 When('I start a folder sync', async ({ page }) => {
-  await openTab(page, 'Folders');
+  await openFolders(page);
   await page.getByRole('button', { name: 'Scan now' }).first().click();
   await expect(page.locator('[data-scan-progress]')).toBeVisible();
 });

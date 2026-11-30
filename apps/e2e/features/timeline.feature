@@ -9,9 +9,13 @@ Feature: Timeline periods
     When I group memories by "Month"
     Then I should see the period heading "August 2026"
     When I group memories by "Week"
-    Then I should see the period heading "31 Aug – 6 Sep 2026"
+    Then I should see the period heading "31 Aug – 6 Sept 2026"
     And I should see the period heading "24–30 Aug 2026"
 
+  # Desktop only: ctrl-and-wheel *is* the trackpad pinch (ADR 0019), and a
+  # phone has neither. Playwright can dispatch a wheel event into the Pixel 5
+  # profile, but a gesture that device cannot make is not behaviour to pin.
+  @pointer
   Scenario: Ctrl and the wheel zoom the timeline
     Given I am signed in
     Then memories should be grouped by "month"
@@ -21,7 +25,7 @@ Feature: Timeline periods
   Scenario: Current period label follows scroll
     Given I am signed in
     When I group memories by "Week"
-    Then the current period should be "31 Aug – 6 Sep 2026"
+    Then the current period should be "31 Aug – 6 Sept 2026"
     When I scroll until I see the memory from "Wednesday, 15 March 2023"
     Then the current period should be "13–19 Mar 2023"
 

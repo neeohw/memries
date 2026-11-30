@@ -7,6 +7,7 @@ import {
   collectTimelineLabels,
   escapeRegExp,
   markFixturesDirty,
+  openFolders,
   openTab,
   photoActionsDialog,
   photoByDay,
@@ -343,11 +344,19 @@ When('I relocate the photo {string} to {string}', async ({}, from: string, to: s
 });
 
 When('I sync the folder', async ({ page }) => {
-  await openTab(page, 'Folders');
+  await openFolders(page);
   await page.getByRole('button', { name: 'Scan now' }).first().click();
   // Waited out on the page that reports the run. The splash is a curtain over
   // the library's first page now and says nothing about indexing (ADR 0004),
   // so there is nothing on Memories to wait for.
+  //
+  // "Scanning" first, and that order is the whole point. /api/index/status
+  // reports the *last* run, so the Folders page renders "Scan finished" from
+  // the moment it loads — waiting only for that heading passed instantly
+  // against the previous scenario's run and read the timeline before this
+  // scan had touched it. The prune scenario then found the photo it had just
+  // deleted still listed, and the capture one found the date unchanged.
+  await expect(page.getByRole('heading', { name: 'Scanning' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('heading', { name: 'Scan finished' })).toBeVisible({
     timeout: 120_000,
   });
@@ -402,10 +411,18 @@ function selectionToolbar(page: Page): Locator {
   return page.getByRole('toolbar', { name: 'Selected photos' });
 }
 
+// `click` does the scrolling, and no explicit scroll precedes it. The
+// timeline is virtualized, so a row can be unmounted while the action is in
+// flight; `scrollIntoViewIfNeeded` fails outright on the handle it had already
+// resolved ("Element is not attached to the DOM", on the small viewport where
+// fewer rows are mounted at once), while `click` re-resolves the locator on
+// each actionability attempt and scrolls the element in itself.
+//
+// Not revealPhoto either, however virtualization-aware it is: it looks for the
+// "Open photo" button, and in selection mode the card is a checkbox, so it
+// would never find the row at all.
 When('I select the photo from {string}', async ({ page }, day: string) => {
-  const box = selectBoxByDay(page, day).first();
-  await box.scrollIntoViewIfNeeded();
-  await box.click();
+  await selectBoxByDay(page, day).first().click();
 });
 
 Then('the selection toolbar should show {int} selected', async ({ page }, count: number) => {
