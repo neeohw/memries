@@ -197,3 +197,102 @@ Then('the year facet {string} is not selected', async ({ page }, year: string) =
 Then('the album name field is focused', async ({ page }) => {
   await expect(page.getByLabel('Album name')).toBeFocused();
 });
+
+Then('the photo is turned to fit the screen', async ({ page }) => {
+  await expect(page.locator('[data-viewer-stage]')).toHaveAttribute('data-viewer-rotated', 'true');
+});
+
+Then('the photo is not turned', async ({ page }) => {
+  await expect(page.locator('[data-viewer-stage]')).not.toHaveAttribute(
+    'data-viewer-rotated',
+    'true',
+  );
+});
+
+/**
+ * Records, frame by frame, which photo the viewer is showing and whether it is
+ * drawn turned.
+ *
+ * Installed before the navigation rather than asserted after it, because what
+ * went wrong lasted 280ms: the turn is an inline `transform`, a CSS animation
+ * on `transform` outranks an inline style, and the crossfade on arrival
+ * animated exactly that — so a turned photo arrived lying the wrong way round
+ * and righted itself when the animation ended. Nothing you can see once it has
+ * settled, which is why this samples instead.
+ *
+ * Each frame carries the day, so the assertion can ignore the photo being left
+ * behind and judge only the one arriving.
+ */
+When('I watch the viewer while it changes photo', async ({ page }) => {
+  await page.evaluate(() => {
+    const store = window as unknown as { __viewerFrames?: { day: string; turned: boolean }[] };
+    store.__viewerFrames = [];
+    const tick = () => {
+      const dialog = document.querySelector('[role="dialog"][data-viewer-day]');
+      const img = [...document.querySelectorAll('[data-viewer-stage] img')].find(
+        (node) => !node.closest('[aria-hidden]'),
+      );
+      if (dialog && img) {
+        store.__viewerFrames?.push({
+          day: dialog.getAttribute('data-viewer-day') ?? '',
+          // A quarter turn is matrix(0, 1, -1, 0, ...).
+          turned: getComputedStyle(img).transform.startsWith('matrix(0, 1'),
+        });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+});
+
+Then(
+  'the photo from {string} was never drawn the wrong way round',
+  async ({ page }, day: string) => {
+    const framesFor = () =>
+      page.evaluate((want) => {
+        const store = window as unknown as { __viewerFrames?: { day: string; turned: boolean }[] };
+        const mine = (store.__viewerFrames ?? []).filter((frame) => frame.day === want);
+        return { seen: mine.length, flat: mine.filter((frame) => !frame.turned).length };
+      }, day);
+
+    // Enough frames to cover the 280ms the animation used to run for.
+    await expect
+      .poll(async () => (await framesFor()).seen, { timeout: 10_000 })
+      .toBeGreaterThan(30);
+    const { seen, flat } = await framesFor();
+    expect(flat, `${flat} of ${seen} frames drew ${day} unturned`).toBe(0);
+  },
+);
+
+When('I drag the viewer left and hold', async ({ page }) => {
+  await holdViewerDrag(page, -140);
+});
+
+When('I release the drag', async ({ page }) => {
+  await page.mouse.up();
+});
+
+Then('I should see the next photo alongside', async ({ page }) => {
+  const overlap = await page.evaluate(() => {
+    const stage = document.querySelector('[data-viewer-stage]');
+    const img = stage?.querySelector('[data-viewer-peek="next"] img');
+    if (!stage || !img) return 0;
+    const sb = stage.getBoundingClientRect();
+    const ib = img.getBoundingClientRect();
+    return Math.round(Math.min(ib.right, sb.right) - Math.max(ib.left, sb.left));
+  });
+  expect(overlap, 'pixels of the next photo inside the stage').toBeGreaterThan(20);
+});
+
+/** A drag that is still held, so the frame mid-gesture can be inspected. */
+async function holdViewerDrag(page: import('@playwright/test').Page, dx: number) {
+  const stage = page.locator('[data-viewer-stage]');
+  await expect(stage).toBeVisible();
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('viewer stage has no box');
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y, { steps: 8 });
+}

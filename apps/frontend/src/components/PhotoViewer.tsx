@@ -337,6 +337,7 @@ export function PhotoViewer({
     return (
       <div
         aria-hidden
+        data-viewer-peek={side}
         className="absolute inset-0 flex items-center justify-center"
         style={{ transform: `translateX(${side === 'next' ? '100%' : '-100%'})` }}
       >

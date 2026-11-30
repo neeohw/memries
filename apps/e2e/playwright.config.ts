@@ -40,13 +40,18 @@ export default defineConfig({
     {
       name: 'chromium-1280',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+      // Whether the viewer turns a photo depends on the screen's shape, so the
+      // scenarios that assert it are true of one profile and false of the
+      // other. `@phone` says upright and narrow.
+      grepInvert: /@phone/,
     },
     {
       name: 'chromium-touch',
       use: { ...devices['Pixel 5'], hasTouch: true },
       // playwright-bdd puts a scenario's tags in the test title, so this is
-      // how a gesture that needs a mouse or trackpad stays off the phone.
-      grepInvert: /@pointer/,
+      // how a gesture that needs a mouse or trackpad stays off the phone, and
+      // how an assertion that only holds on a wide screen stays off it too.
+      grepInvert: /@pointer|@wide/,
     },
   ],
   webServer: {
