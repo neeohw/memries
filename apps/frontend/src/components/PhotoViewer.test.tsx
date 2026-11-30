@@ -21,6 +21,7 @@ describe('PhotoViewer', () => {
         onToggleFavorite={() => {}}
         albums={[]}
         onAddToAlbum={() => {}}
+        showPosition
       />,
     );
     const title = `${formatCompactDate(photo.takenAt)} · ${formatTime(photo.takenAt)}`;
@@ -38,6 +39,34 @@ describe('PhotoViewer', () => {
       'aria-pressed',
       'false',
     );
+  });
+
+  // "3 of 11" earns its row in an Album, where the set is finite and someone
+  // chose it. In the library and in Favorites the set is the whole timeline,
+  // paged as the reader moves, so the total says how much has loaded rather
+  // than how many photos there are — and it costs a row of chrome between the
+  // photo and the bottom of the screen.
+  it('leaves out the position unless the set is one somebody chose', () => {
+    const props = {
+      photos: [photo, testPhoto({ id: 'second' })],
+      activeId: photo.id,
+      origin: null,
+      onClose: () => {},
+      onChange: () => {},
+      onToggleFavorite: () => {},
+      albums: [],
+      onAddToAlbum: () => {},
+    };
+
+    const { rerender } = render(<PhotoViewer {...props} />);
+    expect(screen.queryByRole('status')).toBeNull();
+    // The description would otherwise point at an id that is not in the
+    // document, which is worse than having none.
+    expect(screen.getByRole('dialog')).not.toHaveAttribute('aria-describedby');
+
+    rerender(<PhotoViewer {...props} showPosition />);
+    expect(screen.getByRole('status')).toHaveTextContent('1 of 2');
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-describedby', 'viewer-position');
   });
 
   // A link rather than window.open, so cmd-click and middle-click work and no

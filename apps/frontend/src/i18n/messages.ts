@@ -70,6 +70,7 @@ export const en = {
     select: 'Select photo, {when}',
     deselect: 'Deselect photo, {when}',
     favorited: 'favorited',
+    position: '{index} of {total}',
     previous: 'Previous photo',
     next: 'Next photo',
     close: 'Close photo',

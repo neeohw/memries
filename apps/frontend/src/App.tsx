@@ -393,6 +393,9 @@ function Library() {
               onToggleFavorite={toggleFavorite}
               albums={albums}
               onAddToAlbum={addToAlbum}
+              // Only inside an Album, where the set is finite and somebody
+              // chose both what is in it and the order.
+              showPosition={tab === 'albums' && selectedAlbumId !== null}
             />
           )}
 
