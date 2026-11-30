@@ -95,10 +95,16 @@ wrong rollup binary. Use `pnpm`.
 
 ### The Playwright suite
 
-`make e2e` builds and runs the whole Compose stack, takes minutes, and is
-**not** part of a normal change. Ask before running it. Both profiles are
-headless ([0012](docs/adr/0012-e2e-one-suite-two-profiles.md)); do not run
-`test:headed` unless asked for by name.
+`make e2e` builds and runs the whole Compose stack, takes about twenty minutes,
+and is **not** part of a normal change. Ask before running it. Both profiles are
+headless and serial ([0012](docs/adr/0012-e2e-one-suite-two-profiles.md)); do not
+run `test:headed` unless asked for by name.
+
+If the whole suite fails on missing photos, check the Folder before the
+frontend. Stack up registers `/data/photos` as a Folder and waits for its first
+scan ([apps/e2e/scripts/source.mjs](apps/e2e/scripts/source.mjs)); with no
+Folder row the indexer walks nothing and still reports `complete`, so an empty
+library looks like seventy UI failures.
 
 A schema change means wiping the catalog first — `make e2e-wipe`, which stops
 the stack and deletes `.work/`. The schema is edited in place rather than

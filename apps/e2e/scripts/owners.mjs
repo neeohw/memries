@@ -5,10 +5,17 @@
  * share `admin@example.com`, which made them anything but independent: the
  * `After` hook calls `/api/e2e/reset`, and that is owner-scoped, so one
  * worker's teardown wiped another worker's live albums and favorites. Giving
- * each worker its own owner makes the workers unaware of each other without a
- * second stack, because every axis the backend indexes on is already
- * owner-scoped: dedup is `(owner_id, hash)`, `/api/e2e/reset` takes the
- * session's key, and the index scope is a photo folder named after the email.
+ * each worker its own owner kept them unaware of each other without a second
+ * stack.
+ *
+ * Both profiles run one worker now, so only slot 0 is used. The list stays
+ * because what made it necessary has not gone away: `/api/e2e/reset` is still
+ * owner-scoped, and Albums and favorites are still per-reader (ADR 0020), so
+ * anything that brings parallelism back needs an account per worker again.
+ * What did go away is isolation of the *photos* — the library is server-wide
+ * and dedup is one `idx_photos_hash` over the whole catalog, not
+ * `(owner_id, hash)`, so no arrangement of folders on disk gives two workers
+ * separate Photos.
  *
  * Slot 0 keeps `admin@example.com` so the README, the `indexer -owner` command
  * and serial CI runs all describe the same account they always did.

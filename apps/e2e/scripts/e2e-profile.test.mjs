@@ -3,11 +3,14 @@ import { describe, it } from 'node:test';
 import { resolveE2ePlaywrightProfile } from './e2e-profile.mjs';
 
 describe('resolveE2ePlaywrightProfile', () => {
-  it('uses at most four local workers, headless, and no retries when CI is unset', () => {
+  // One worker locally, not four. The suite's three mutating scenarios edit
+  // one shared fixture folder and rescan the whole library afterwards, so two
+  // of them at once means one scan reading the other's half-done state.
+  it('runs one local worker, headless, with no retries when CI is unset', () => {
     assert.deepEqual(resolveE2ePlaywrightProfile({}), {
       inCI: false,
-      fullyParallel: true,
-      workers: 4,
+      fullyParallel: false,
+      workers: 1,
       retries: 0,
       forbidOnly: false,
       headless: true,
@@ -17,7 +20,7 @@ describe('resolveE2ePlaywrightProfile', () => {
     });
   });
 
-  it('runs one test at a time with four retries when CI is set', () => {
+  it('adds retries, traces and the github reporter when CI is set', () => {
     assert.deepEqual(resolveE2ePlaywrightProfile({ CI: 'true' }), {
       inCI: true,
       fullyParallel: false,
