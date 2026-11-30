@@ -216,6 +216,40 @@
     animation: heart-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
+  /*
+   * The viewer's previous/next arrows, on a device that swipes.
+   *
+   * Hidden from the eye, kept in the accessibility tree. Dropping them
+   * outright would have taken the only next/previous affordance a screen
+   * reader has in here: a swipe is a gesture, and there is nothing to
+   * announce or to focus. Visually hidden, the buttons stay reachable by an
+   * external keyboard and by assistive technology while a sighted reader gets
+   * the glass and swipes for the rest.
+   *
+   * `pointer: coarse and hover: none` is the phone and the tablet
+   * specifically, rather than a width: a touchscreen laptop has a coarse
+   * pointer and a hover, and a mouse on a small window has neither, and both
+   * of those want the arrows.
+   *
+   * Absolutely positioned, so the stage takes the width the arrows were
+   * using instead of the row keeping a gap for them.
+   */
+  @media (pointer: coarse) and (hover: none) {
+    .viewer-step {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      min-width: 1px;
+      min-height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border-width: 0;
+    }
+  }
+
   .album-card {
     transition:
       transform 300ms cubic-bezier(0.22, 1, 0.36, 1),

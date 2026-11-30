@@ -3,6 +3,7 @@ import {
   Given,
   Then,
   When,
+  dragViewer,
   openFolders,
   openTab,
   photoActionsDialog,
@@ -52,7 +53,8 @@ When('I drag the viewer a short way left', async ({ page }) => {
   await dragViewer(page, -24, 0);
 });
 
-When('I drag the viewer down to dismiss', async ({ page }) => {
+// Far enough that it would have dismissed the viewer before.
+When('I drag the viewer down', async ({ page }) => {
   await dragViewer(page, 0, 130);
 });
 
@@ -195,16 +197,3 @@ Then('the year facet {string} is not selected', async ({ page }, year: string) =
 Then('the album name field is focused', async ({ page }) => {
   await expect(page.getByLabel('Album name')).toBeFocused();
 });
-
-async function dragViewer(page: import('@playwright/test').Page, dx: number, dy: number) {
-  const stage = page.locator('[data-viewer-stage]');
-  await expect(stage).toBeVisible();
-  const box = await stage.boundingBox();
-  if (!box) throw new Error('viewer stage has no box');
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + dx, y + dy, { steps: 8 });
-  await page.mouse.up();
-}

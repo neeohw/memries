@@ -1,6 +1,7 @@
 Feature: Photo viewer gestures
-  Swipe past a threshold for next/previous. A short drag snaps back.
-  Drag down dismisses.
+  Swipe past a threshold for next/previous. A short drag snaps back. Closing is
+  the X and nothing else: a downward drag used to dismiss and was too easy to
+  do by accident.
 
   Scenario: Swiping left opens the next photo
     Given I am signed in
@@ -20,11 +21,11 @@ Feature: Photo viewer gestures
     And I drag the viewer a short way left
     Then the viewer shows the photo from "Monday, 31 August 2026"
 
-  Scenario: Dragging down closes the viewer
+  Scenario: Dragging down leaves the photo where it is
     Given I am signed in
     When I open the photo from "Monday, 31 August 2026"
-    And I drag the viewer down to dismiss
-    Then the photo viewer is closed
+    And I drag the viewer down
+    Then the viewer shows the photo from "Monday, 31 August 2026"
 
   @future @skip
   Scenario: Double-tap zooms the original

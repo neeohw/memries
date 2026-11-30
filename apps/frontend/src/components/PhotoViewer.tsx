@@ -236,13 +236,12 @@ export function PhotoViewer({
 
   const canPrev = index > 0;
   const canNext = index < photos.length - 1;
-  const dismiss = Math.min(1, Math.max(0, drag.y) / 280);
-  const backdrop = 0.8 * (1 - dismiss * 0.65);
-  const dragTransform = drag.y
-    ? `translateY(${drag.y}px) scale(${Math.max(0.88, 1 - drag.y / 900)})`
-    : drag.x
-      ? `translateX(${drag.x}px)`
-      : undefined;
+  // Constant: the backdrop used to thin out as the photo was dragged down
+  // towards being dismissed, and there is no dismiss to telegraph any more.
+  const backdrop = 0.8;
+  // Sideways only. A vertical drag moves nothing, so there is nothing to snap
+  // back from and no suggestion that letting go would do something.
+  const dragTransform = drag.x ? `translateX(${drag.x}px)` : undefined;
 
   // A quarter turn for a photo the screen is the wrong shape for, so a
   // landscape photo on an upright phone uses the long axis of the glass.
@@ -371,7 +370,10 @@ export function PhotoViewer({
               type="button"
               onClick={() => go(-1)}
               disabled={!canPrev}
-              className="grid h-11 w-11 min-h-11 min-w-11 shrink-0 self-center place-items-center rounded-full bg-white/10 text-white transition duration-200 hover:bg-white/20 disabled:opacity-30"
+              // `viewer-step` takes it out of sight, but not out of the
+              // accessibility tree, where a touchscreen has no swipe to offer
+              // a screen reader. See styles/app.css.
+              className="viewer-step grid h-11 w-11 min-h-11 min-w-11 shrink-0 self-center place-items-center rounded-full bg-white/10 text-white transition duration-200 hover:bg-white/20 disabled:opacity-30"
               aria-label={t('photo.previous')}
             >
               <ChevronLeftIcon className="h-5 w-5" />
@@ -397,8 +399,7 @@ export function PhotoViewer({
               }}
               onPointerUp={() => {
                 const gesture = resolveViewerGesture(dragRef.current.x, dragRef.current.y);
-                if (gesture === 'dismiss') close();
-                else if (gesture === 'next') go(1);
+                if (gesture === 'next') go(1);
                 else if (gesture === 'prev') go(-1);
                 startRef.current = null;
                 dragRef.current = { x: 0, y: 0 };
@@ -455,7 +456,7 @@ export function PhotoViewer({
               type="button"
               onClick={() => go(1)}
               disabled={!canNext}
-              className="grid h-11 w-11 min-h-11 min-w-11 shrink-0 self-center place-items-center rounded-full bg-white/10 text-white transition duration-200 hover:bg-white/20 disabled:opacity-30"
+              className="viewer-step grid h-11 w-11 min-h-11 min-w-11 shrink-0 self-center place-items-center rounded-full bg-white/10 text-white transition duration-200 hover:bg-white/20 disabled:opacity-30"
               aria-label={t('photo.next')}
             >
               <ChevronRightIcon className="h-5 w-5" />
