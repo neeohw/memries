@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '../i18n/I18nProvider';
 import { intlLocale } from '../i18n/locale';
 import { formatCompactDate, formatTime } from '../lib/formatDate';
@@ -67,6 +67,51 @@ describe('PhotoViewer', () => {
     rerender(<PhotoViewer {...props} showPosition />);
     expect(screen.getByRole('status')).toHaveTextContent('1 of 2');
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-describedby', 'viewer-position');
+  });
+
+  // The original comes off the Source, which on a self-hosted box is a NAS at
+  // the end of a wifi link; the 1024 thumb is already in the local cache and
+  // served immutable. Showing the thumb first takes that round trip off the
+  // critical path, so the stage is never empty while the file is fetched.
+  it('shows the cached thumbnail first, then the original once it has decoded', () => {
+    const loaders: { onload: (() => void) | null }[] = [];
+    class CapturedImage {
+      onload: (() => void) | null = null;
+      #src = '';
+      set src(value: string) {
+        this.#src = value;
+        loaders.push(this);
+      }
+      get src() {
+        return this.#src;
+      }
+    }
+    vi.stubGlobal('Image', CapturedImage);
+
+    try {
+      render(
+        <PhotoViewer
+          photos={[photo]}
+          activeId={photo.id}
+          origin={null}
+          onClose={() => {}}
+          onChange={() => {}}
+          onToggleFavorite={() => {}}
+          albums={[]}
+          onAddToAlbum={() => {}}
+        />,
+      );
+
+      const shown = () => screen.getByRole('img').getAttribute('src') ?? '';
+      expect(shown()).toContain('/api/thumb/');
+      expect(shown()).toContain('size=1024');
+
+      expect(loaders).toHaveLength(1);
+      act(() => loaders[0].onload?.());
+      expect(shown()).toBe(photo.imageUrl);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   // A link rather than window.open, so cmd-click and middle-click work and no

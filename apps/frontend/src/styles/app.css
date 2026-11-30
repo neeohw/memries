@@ -310,14 +310,27 @@
   }
 }
 
+/*
+ * Opacity only, and that is a hard constraint rather than a simplification.
+ *
+ * A running animation beats an inline style in the cascade, so animating
+ * `transform` here threw away whatever the element was already carrying. The
+ * viewer turns a photo whose shape disagrees with the screen's by setting
+ * `transform: rotate(90deg)` inline — and for the 280ms of this animation that
+ * rotation was replaced by `scale(0.985)` easing to `none`, so the photo
+ * arrived lying the wrong way round and snapped upright when the animation
+ * ended. It read as the image loading wrong and correcting itself.
+ *
+ * The scale was a 1.5% flourish. Anything that wants to move the photo again
+ * belongs on a wrapper, where it cannot collide with the element's own
+ * transform.
+ */
 @keyframes photo-crossfade {
   from {
     opacity: 0.35;
-    transform: scale(0.985);
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 

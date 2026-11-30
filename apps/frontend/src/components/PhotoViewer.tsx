@@ -69,12 +69,33 @@ export function PhotoViewer({
   const [drag, setDrag] = useState({ x: 0, y: 0 });
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
+  /**
+   * An animation in flight after the finger lifts: `to` is where the layer is
+   * heading, `commit` the step to take once it arrives, 0 for a snap back.
+   * Mirrored in a ref because the timeout that backstops `transitionend` reads
+   * it from outside React's view.
+   */
+  const [glide, setGlide] = useState<{ to: number; commit: -1 | 0 | 1 } | null>(null);
+  const glideRef = useRef<{ to: number; commit: -1 | 0 | 1 } | null>(null);
+  const glideTimer = useRef(0);
   const favoriteLabel = photo?.favorite
     ? t('selection.removeFromFavorites')
     : t('selection.addToFavorites');
-  const nextSrc = photo?.imageUrl ?? '';
-  const imageIdentity = `${photo?.id ?? ''}:${nextSrc}`;
-  const [src, setSrc] = useState(nextSrc);
+  /**
+   * Two sources per photo, shown in order.
+   *
+   * `/api/original` reads the file from its Source, which on a self-hosted box
+   * is a NAS at the end of a wifi link. `/api/thumb` reads the 1024 JPEG the
+   * indexer already wrote to the local cache and serves it `immutable`. So the
+   * thumb goes up straight away and the original replaces it once it has
+   * decoded — at 1024 on a phone the swap is hard to catch, and what it buys
+   * is a round trip over the wire off the critical path of every open and
+   * every swipe. Before this the stage stayed empty until the NAS answered.
+   */
+  const original = photo?.imageUrl ?? '';
+  const preview = photo ? viewerFallbackSrc(photo) : '';
+  const imageIdentity = `${photo?.id ?? ''}:${original}`;
+  const [src, setSrc] = useState(preview);
   const [seenImageIdentity, setSeenImageIdentity] = useState(imageIdentity);
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
   const [motion, setMotion] = useState<ViewerMotion>(reducedMotion ? 'reduced' : 'opening');
@@ -82,9 +103,24 @@ export function PhotoViewer({
 
   if (seenImageIdentity !== imageIdentity) {
     setSeenImageIdentity(imageIdentity);
-    setSrc(nextSrc);
+    setSrc(preview);
     setAlbumPickerOpen(false);
   }
+
+  // Decoded off-screen, so the swap is a paint rather than a gap.
+  useEffect(() => {
+    if (!original || original === preview) return;
+    let live = true;
+    const loader = new Image();
+    loader.onload = () => {
+      if (live) setSrc(original);
+    };
+    loader.src = original;
+    return () => {
+      live = false;
+      loader.onload = null;
+    };
+  }, [original, preview]);
 
   if (photo?.id !== motionPhotoId) {
     setMotionPhotoId(photo?.id);
@@ -234,28 +270,89 @@ export function PhotoViewer({
     setDrag({ x: 0, y: 0 });
   };
 
+  /**
+   * Ends a glide: drop the animation, put the layer back at rest, and take the
+   * step it was gliding towards.
+   *
+   * In one commit, which is what keeps it seamless. The animation finishes
+   * with the neighbour centred, and after the step that neighbour *is* the
+   * photo, centred at rest — so nothing moves and there is nothing to see.
+   */
+  const settle = () => {
+    const pending = glideRef.current;
+    if (!pending) return;
+    glideRef.current = null;
+    window.clearTimeout(glideTimer.current);
+    setGlide(null);
+    dragRef.current = { x: 0, y: 0 };
+    setDrag({ x: 0, y: 0 });
+    if (pending.commit) go(pending.commit);
+  };
+
+  const beginGlide = (to: number, commit: -1 | 0 | 1) => {
+    if (reducedMotion) {
+      dragRef.current = { x: 0, y: 0 };
+      setDrag({ x: 0, y: 0 });
+      if (commit) go(commit);
+      return;
+    }
+    glideRef.current = { to, commit };
+    setGlide({ to, commit });
+    // `transitionend` never fires for a transition that changes nothing, and a
+    // glide to where the layer already sits is exactly that.
+    window.clearTimeout(glideTimer.current);
+    glideTimer.current = window.setTimeout(settle, 320);
+  };
+
   const canPrev = index > 0;
   const canNext = index < photos.length - 1;
   // Constant: the backdrop used to thin out as the photo was dragged down
   // towards being dismissed, and there is no dismiss to telegraph any more.
   const backdrop = 0.8;
-  // Sideways only. A vertical drag moves nothing, so there is nothing to snap
-  // back from and no suggestion that letting go would do something.
-  const dragTransform = drag.x ? `translateX(${drag.x}px)` : undefined;
+
+  // Sideways only, and the whole layer moves rather than the photo alone, so
+  // the neighbour travelling in beside it keeps station with the finger.
+  const offset = glide ? glide.to : drag.x;
+  const prevPhoto = index > 0 ? photos[index - 1] : undefined;
+  const nextPhoto = index < photos.length - 1 ? photos[index + 1] : undefined;
 
   // A quarter turn for a photo the screen is the wrong shape for, so a
   // landscape photo on an upright phone uses the long axis of the glass.
-  const rotated = shouldRotatePhoto(photo, {
+  const frame = {
     w: stageBox.w || window.innerWidth,
     h: stageBox.h || window.innerHeight,
-  });
+  };
+  const rotated = shouldRotatePhoto(photo, frame);
   const fit = rotated && stageBox.w && stageBox.h ? rotatedFit(stageBox) : null;
-  // The rotation goes last, so it is applied first and the drag's translation
-  // stays in screen coordinates — a sideways swipe moves the photo sideways on
-  // the glass whichever way the picture is facing.
-  const imageTransform = rotated
-    ? `${dragTransform ? `${dragTransform} ` : ''}rotate(90deg)`
-    : dragTransform;
+  // Only the turn: the drag lives on the layer above, which keeps it in screen
+  // coordinates so a sideways swipe moves sideways whichever way the picture
+  // is facing.
+  const imageTransform = rotated ? 'rotate(90deg)' : undefined;
+
+  /** A neighbour, drawn from the local thumb and one stage away. */
+  const peek = (neighbour: Photo | undefined, side: 'prev' | 'next') => {
+    if (!neighbour) return null;
+    const turn = shouldRotatePhoto(neighbour, frame);
+    const box = turn && stageBox.w && stageBox.h ? rotatedFit(stageBox) : null;
+    return (
+      <div
+        aria-hidden
+        className="absolute inset-0 flex items-center justify-center"
+        style={{ transform: `translateX(${side === 'next' ? '100%' : '-100%'})` }}
+      >
+        <img
+          src={viewerFallbackSrc(neighbour)}
+          alt=""
+          draggable={false}
+          className="max-h-full max-w-full rounded-2xl object-contain shadow-lift"
+          style={{
+            transform: turn ? 'rotate(90deg)' : undefined,
+            ...(box ? { maxWidth: `${box.maxWidth}px`, maxHeight: `${box.maxHeight}px` } : null),
+          }}
+        />
+      </div>
+    );
+  };
 
   return (
     <>
@@ -398,59 +495,86 @@ export function PhotoViewer({
                 setDrag(next);
               }}
               onPointerUp={() => {
-                const gesture = resolveViewerGesture(dragRef.current.x, dragRef.current.y);
-                if (gesture === 'next') go(1);
-                else if (gesture === 'prev') go(-1);
+                const { x, y } = dragRef.current;
                 startRef.current = null;
-                dragRef.current = { x: 0, y: 0 };
-                setDrag({ x: 0, y: 0 });
+                const gesture = resolveViewerGesture(x, y);
+                const width = stageBox.w || Math.abs(x);
+                // Only where there is something to go to: a swipe past the
+                // last photo glides back rather than off the end.
+                if (gesture === 'next' && canNext) beginGlide(-width, 1);
+                else if (gesture === 'prev' && canPrev) beginGlide(width, -1);
+                else if (x || y) beginGlide(0, 0);
               }}
               onPointerCancel={() => {
                 startRef.current = null;
-                dragRef.current = { x: 0, y: 0 };
-                setDrag({ x: 0, y: 0 });
+                if (dragRef.current.x || dragRef.current.y) beginGlide(0, 0);
               }}
             >
-              {photo.kind === 'video' ? (
-                <VideoStage photo={photo} />
-              ) : (
-                <img
-                  key={photo.id}
-                  ref={imgRef}
-                  src={src}
-                  alt={photoViewerAlt(photo, t, intl)}
-                  draggable={false}
-                  // `max-h-full`, not a viewport height minus a guess at the
-                  // chrome. It used to be `min(100%, calc(100dvh - 12rem))`,
-                  // and the 12rem was the old portrait layout measured once by
-                  // hand: header, the date on its own row, the position line
-                  // and the padding. On a phone in landscape that reserved
-                  // 192px of a 393px viewport and capped the photo at 201px
-                  // inside a stage 301px tall — the chrome had already moved
-                  // out of the way and the constant had not heard about it.
-                  //
-                  // The stage is `flex-1` between the header and the bottom of
-                  // the dialog, so its height already *is* what is left over,
-                  // whichever layout is on screen and however much browser
-                  // chrome is showing. Measuring against it needs no constant
-                  // to keep in sync, and the stage clips anyway.
-                  className={`max-h-full max-w-full rounded-2xl object-contain shadow-lift ${
-                    !reducedMotion && motion === 'navigating' ? 'photo-crossfade' : ''
-                  }`}
-                  style={{
-                    transform: imageTransform,
-                    // A turned element is measured in its own unturned box, so
-                    // the limits swap to fill the stage after the turn.
-                    ...(fit
-                      ? { maxWidth: `${fit.maxWidth}px`, maxHeight: `${fit.maxHeight}px` }
-                      : null),
-                  }}
-                  onError={() => {
-                    const fallback = viewerFallbackSrc(photo);
-                    if (src !== fallback) setSrc(fallback);
-                  }}
-                />
-              )}
+              {/*
+                The layer that moves, rather than the photo on its own. The
+                neighbours sit one stage to either side, so dragging carries
+                the picture you are leaving and the one you are heading for
+                together and you can see where you are going.
+
+                Both are rendered as soon as the viewer opens, not when a drag
+                starts: that is what fetches their thumbs, so the peek has
+                something to show at the first pixel of movement instead of
+                starting a request there.
+              */}
+              <div
+                className="absolute inset-0"
+                style={{
+                  transform: offset ? `translateX(${offset}px)` : undefined,
+                  transition: glide && !reducedMotion ? 'transform 240ms ease-out' : undefined,
+                }}
+                onTransitionEnd={(event) => {
+                  if (event.propertyName === 'transform') settle();
+                }}
+              >
+                {peek(prevPhoto, 'prev')}
+                <div className="absolute inset-0 flex items-center justify-center">
+                  {photo.kind === 'video' ? (
+                    <VideoStage photo={photo} />
+                  ) : (
+                    <img
+                      key={photo.id}
+                      ref={imgRef}
+                      src={src}
+                      alt={photoViewerAlt(photo, t, intl)}
+                      draggable={false}
+                      // `max-h-full`, not a viewport height minus a guess at the
+                      // chrome. It used to be `min(100%, calc(100dvh - 12rem))`,
+                      // and the 12rem was the old portrait layout measured once by
+                      // hand: header, the date on its own row, the position line
+                      // and the padding. On a phone in landscape that reserved
+                      // 192px of a 393px viewport and capped the photo at 201px
+                      // inside a stage 301px tall — the chrome had already moved
+                      // out of the way and the constant had not heard about it.
+                      //
+                      // The stage is `flex-1` between the header and the bottom of
+                      // the dialog, so its height already *is* what is left over,
+                      // whichever layout is on screen and however much browser
+                      // chrome is showing. Measuring against it needs no constant
+                      // to keep in sync, and the stage clips anyway.
+                      className={`max-h-full max-w-full rounded-2xl object-contain shadow-lift ${
+                        !reducedMotion && motion === 'navigating' ? 'photo-crossfade' : ''
+                      }`}
+                      style={{
+                        transform: imageTransform,
+                        // A turned element is measured in its own unturned box, so
+                        // the limits swap to fill the stage after the turn.
+                        ...(fit
+                          ? { maxWidth: `${fit.maxWidth}px`, maxHeight: `${fit.maxHeight}px` }
+                          : null),
+                      }}
+                      onError={() => {
+                        if (src !== preview) setSrc(preview);
+                      }}
+                    />
+                  )}
+                </div>
+                {peek(nextPhoto, 'next')}
+              </div>
             </div>
             <button
               type="button"
