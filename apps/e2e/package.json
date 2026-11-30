@@ -5,8 +5,8 @@
   "description": "Isolated Playwright BDD suite against the Memries Docker stack",
   "type": "module",
   "scripts": {
-    "test": "bddgen && playwright test",
-    "test:headed": "bddgen && playwright test --headed",
+    "test": "node scripts/stack.mjs up && bddgen && playwright test",
+    "test:headed": "node scripts/stack.mjs up && bddgen && playwright test --headed",
     "test:unit": "node --test scripts/*.test.mjs",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{js,mjs,cjs,ts,tsx}\"",

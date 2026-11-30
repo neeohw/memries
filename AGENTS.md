@@ -50,7 +50,7 @@ Out of scope unless the user asks: S3 storage, WebSockets, sharing graph, Piwigo
 Follow the README quick start (Compose + `memries.yaml`, the server's one configuration file — [0028](docs/adr/0028-yaml-configuration.md)). Host Turbo builds need `make install-requirements` then `pnpm install`. Initial index:
 
 ```bash
-docker compose exec backend indexer
+docker compose exec backend memries-indexer
 ```
 
 There is no sign-in. `auth.mode` is required and has no default: `none` runs with no authentication and makes everyone the same admin, `proxy` takes the email from a forward-auth proxy's header ([0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md), [docs/tinyauth.md](docs/tinyauth.md)). Troubleshooting and host ports are in the README.

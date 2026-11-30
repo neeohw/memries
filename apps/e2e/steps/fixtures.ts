@@ -47,11 +47,17 @@ export function runPrepareFixtures(args: string[] = ['prepare-owner']) {
   }
 }
 
+// The status and, when there is one, the reason. The poll below matches on
+// the prefix, so appending the error cannot make a passing run read as
+// failing — and a failing one stops reporting itself as the bare word
+// "failed". A run that cannot even find the indexer binary says so here
+// instead of leaving 70 scenarios to fail on an empty library.
 async function indexStatus(page: Page): Promise<string> {
   const res = await page.request.get('/api/index/status');
   if (!res.ok()) return `http-${res.status()}`;
-  const body = (await res.json()) as { status?: string };
-  return body.status ?? '';
+  const body = (await res.json()) as { status?: string; error?: string };
+  const status = body.status ?? '';
+  return body.error ? `${status}: ${body.error}` : status;
 }
 
 async function reindexOwner(page: Page) {
