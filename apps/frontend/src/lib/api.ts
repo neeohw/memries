@@ -454,6 +454,19 @@ export async function fetchAlbum(id: string): Promise<{ album: Album; photos: Ph
   };
 }
 
+/**
+ * The URL that hands an Album over as a ZIP.
+ *
+ * A URL rather than a fetch, because it belongs in an `href`. Fetching it
+ * would pull the whole Album into the tab's memory before any of it reached
+ * the disk — a few photos on a phone is already a risk and an Album can be
+ * larger than the device. An anchor lets the browser stream it to a file and
+ * show its own progress, and the server never has to know.
+ */
+export function albumDownloadUrl(albumId: string): string {
+  return withBase(`/api/albums/${encodeURIComponent(albumId)}/download`);
+}
+
 export async function removePhotoFromAlbum(albumId: string, photoId: string): Promise<Album> {
   const res = await apiFetch(
     `/api/albums/${encodeURIComponent(albumId)}/photos/${encodeURIComponent(photoId)}`,

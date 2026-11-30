@@ -1,7 +1,8 @@
 import { useAlbum } from '../hooks/useAlbums';
 import { useI18n } from '../i18n/I18nProvider';
+import { albumDownloadUrl } from '../lib/api';
 import type { Photo } from '../models/photo';
-import { ChevronLeftIcon } from './icons';
+import { ChevronLeftIcon, DownloadIcon } from './icons';
 import { PageHeader } from './PageHeader';
 import { PhotoGrid } from './PhotoGrid';
 
@@ -38,6 +39,28 @@ export function AlbumPage({
           >
             <ChevronLeftIcon className="h-5 w-5" />
           </button>
+        }
+        actions={
+          /*
+            An anchor, not a button that fetches. The browser streams the
+            archive straight to a file and shows its own progress; fetching it
+            would hold the whole Album in the tab's memory first, and an Album
+            can be bigger than the phone.
+
+            Hidden while the Album is empty, which is also what the server
+            says: there is nothing to put in the file, so it answers 404.
+          */
+          album && album.photoCount > 0 ? (
+            <a
+              href={albumDownloadUrl(album.id)}
+              download
+              aria-label={t('albums.download')}
+              title={t('albums.download')}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink transition hover:bg-surface/70 hover:text-plum"
+            >
+              <DownloadIcon className="h-5 w-5" />
+            </a>
+          ) : undefined
         }
       />
 

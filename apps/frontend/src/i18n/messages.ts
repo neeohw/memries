@@ -107,6 +107,7 @@ export const en = {
     cancel: 'Cancel',
     creating: 'Creating album…',
     backToAlbums: 'Back to albums',
+    download: 'Download album',
     emptyAlbum: 'No photos in this album yet.',
     photoCount: {
       one: '{count} photo',
