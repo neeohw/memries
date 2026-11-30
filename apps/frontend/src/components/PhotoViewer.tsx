@@ -28,6 +28,7 @@ export function PhotoViewer({
   onToggleFavorite,
   albums,
   onAddToAlbum,
+  showPosition = false,
 }: {
   photos: Photo[];
   activeId: string;
@@ -37,6 +38,18 @@ export function PhotoViewer({
   onToggleFavorite: (id: string, favorite: boolean) => void;
   albums: Album[];
   onAddToAlbum: (albumId: string, photoId: string) => void;
+  /**
+   * Whether "3 of 11" is worth a line under the photo.
+   *
+   * In an Album it is: the set is finite, someone chose what is in it, and the
+   * order is part of what they made. In the library or in Favorites it is
+   * noise dressed as information — the set is the whole timeline, which pages
+   * as the reader moves, so the total is whatever has loaded so far rather
+   * than how many photos there are, and the position counts from a start the
+   * reader never picked. The line is dropped there, and with it the one row of
+   * chrome between the photo and the bottom of the screen.
+   */
+  showPosition?: boolean;
 }) {
   const reducedMotion = usePrefersReducedMotion();
   const { t, intl } = useI18n();
@@ -209,7 +222,7 @@ export function PhotoViewer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="viewer-title"
-        aria-describedby="viewer-position"
+        aria-describedby={showPosition ? 'viewer-position' : undefined}
         aria-hidden={albumPickerOpen || undefined}
         data-viewer-motion={motion}
         data-viewer-day={formatDayLabel(photo.takenAt)}
@@ -224,17 +237,42 @@ export function PhotoViewer({
           }`}
           onClick={(event) => event.stopPropagation()}
         >
-          <div className="flex shrink-0 items-center justify-between gap-3 text-white">
+          {/*
+            Two rows on a tall viewport, one on a short one, and the date is
+            the same element in both. It has to be: it carries the dialog's
+            accessible name through aria-labelledby, so it cannot be rendered
+            twice or hidden in one of the layouts.
+
+            `flex-wrap` plus `order` does the moving. Tall, the date takes the
+            full width and wraps onto its own line under the buttons, which is
+            where it has always been. On a phone held sideways, height is the
+            scarce axis and a landscape photo is the thing that wants it, so
+            the date sits between the close button and the actions instead and
+            that row costs nothing beyond the buttons already there.
+
+            Keyed on height, not on `orientation`: a desktop window is
+            landscape too and has the room. 500px catches a phone on its side
+            (a Pixel 5 is 393 tall there) and leaves tablets alone.
+          */}
+          <div className="flex shrink-0 flex-wrap items-center gap-3 text-white">
             <button
               ref={closeRef}
               type="button"
               onClick={close}
-              className="grid h-11 w-11 min-h-11 min-w-11 place-items-center rounded-full bg-white/10 transition duration-200 hover:bg-white/20 active:scale-95"
+              className="order-1 grid h-11 w-11 min-h-11 min-w-11 place-items-center rounded-full bg-white/10 transition duration-200 hover:bg-white/20 active:scale-95"
               aria-label={t('photo.close')}
             >
               <CloseIcon className="h-5 w-5" />
             </button>
-            <div className="flex items-center gap-2">
+
+            <h2
+              id="viewer-title"
+              className="order-3 w-full text-center text-xs uppercase tracking-[0.16em] text-white/80 [@media(max-height:500px)]:order-2 [@media(max-height:500px)]:w-auto [@media(max-height:500px)]:flex-1"
+            >
+              {formatCompactDate(photo.takenAt)} · {formatTime(photo.takenAt)}
+            </h2>
+
+            <div className="order-2 ml-auto flex items-center gap-2 [@media(max-height:500px)]:order-3 [@media(max-height:500px)]:ml-0">
               {/*
                 A real link, not a button that calls window.open: it honours
                 cmd-click and middle-click, needs no popup-blocker exception,
@@ -280,13 +318,6 @@ export function PhotoViewer({
               </button>
             </div>
           </div>
-
-          <h2
-            id="viewer-title"
-            className="mt-3 shrink-0 text-center text-xs uppercase tracking-[0.16em] text-white/80"
-          >
-            {formatCompactDate(photo.takenAt)} · {formatTime(photo.takenAt)}
-          </h2>
 
           <div className="flex min-h-0 min-w-0 flex-1 items-stretch gap-1 py-3 min-[640px]:gap-3">
             <button
@@ -339,7 +370,21 @@ export function PhotoViewer({
                   src={src}
                   alt={photoViewerAlt(photo, t, intl)}
                   draggable={false}
-                  className={`max-h-[min(100%,calc(100dvh-12rem))] max-w-full rounded-2xl object-contain shadow-lift ${
+                  // `max-h-full`, not a viewport height minus a guess at the
+                  // chrome. It used to be `min(100%, calc(100dvh - 12rem))`,
+                  // and the 12rem was the old portrait layout measured once by
+                  // hand: header, the date on its own row, the position line
+                  // and the padding. On a phone in landscape that reserved
+                  // 192px of a 393px viewport and capped the photo at 201px
+                  // inside a stage 301px tall — the chrome had already moved
+                  // out of the way and the constant had not heard about it.
+                  //
+                  // The stage is `flex-1` between the header and the bottom of
+                  // the dialog, so its height already *is* what is left over,
+                  // whichever layout is on screen and however much browser
+                  // chrome is showing. Measuring against it needs no constant
+                  // to keep in sync, and the stage clips anyway.
+                  className={`max-h-full max-w-full rounded-2xl object-contain shadow-lift ${
                     !reducedMotion && motion === 'navigating' ? 'photo-crossfade' : ''
                   }`}
                   style={{ transform: dragTransform }}
@@ -361,13 +406,15 @@ export function PhotoViewer({
             </button>
           </div>
 
-          <p
-            id="viewer-position"
-            className="shrink-0 text-center text-xs text-white/80"
-            role="status"
-          >
-            {index + 1} of {photos.length}
-          </p>
+          {showPosition && (
+            <p
+              id="viewer-position"
+              className="shrink-0 text-center text-xs text-white/80"
+              role="status"
+            >
+              {t('photo.position', { index: index + 1, total: photos.length })}
+            </p>
+          )}
         </div>
       </div>
 

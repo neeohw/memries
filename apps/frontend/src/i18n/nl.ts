@@ -63,6 +63,7 @@ export const nl: Messages = {
     select: 'Foto selecteren, {when}',
     deselect: 'Foto deselecteren, {when}',
     favorited: 'favoriet',
+    position: '{index} van {total}',
     previous: 'Vorige foto',
     next: 'Volgende foto',
     close: 'Foto sluiten',
