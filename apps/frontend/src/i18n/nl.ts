@@ -100,6 +100,7 @@ export const nl: Messages = {
     cancel: 'Annuleren',
     creating: 'Album aanmaken…',
     backToAlbums: 'Terug naar albums',
+    download: 'Album downloaden',
     emptyAlbum: 'Nog geen foto’s in dit album.',
     photoCount: {
       one: '{count} foto',

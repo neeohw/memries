@@ -209,6 +209,14 @@ export function NewTabIcon(props: IconProps) {
   );
 }
 
+export function DownloadIcon(props: IconProps) {
+  return (
+    <svg {...icon(props)}>
+      <path d="M12 4v10m0 0 4-4m-4 4-4-4M5 18.5h14" />
+    </svg>
+  );
+}
+
 export function CheckIcon(props: IconProps) {
   return (
     <svg {...icon(props)} strokeWidth={2.4}>

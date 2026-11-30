@@ -59,6 +59,7 @@ func (a *API) Routes(r chi.Router) {
 	r.Get("/albums/{id}", a.album)
 	r.Post("/albums/{id}/photos", a.addAlbumPhoto)
 	r.Delete("/albums/{id}/photos/{photoId}", a.removeAlbumPhoto)
+	r.Get("/albums/{id}/download", a.downloadAlbum)
 	r.Get("/thumb/{id}", a.thumb)
 	r.Get("/original/{id}", a.original)
 	r.Get("/index/status", a.indexStatus)
