@@ -1,26 +1,30 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { mkdir, rename, rm, unlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, unlink, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import jpeg from 'jpeg-js';
-import { E2E_OWNERS } from './owners.mjs';
 
 const e2eRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const photosDir = join(e2eRoot, '.work', 'photos');
 
 /**
- * The index scope is a folder named after the owner's email, so each Playwright
- * worker's account owns its own fixtures on disk (ADR 0012). That is what makes
- * `remove-photo` and `relocate-photo` safe to run while other workers are
- * mid-scenario: they mutate one worker's folder only.
+ * One fixture folder, shared by every worker, and it has to be one.
+ *
+ * There was a folder per worker account, named after the email, so a scenario
+ * that removed or relocated a photo could not disturb a scenario running
+ * beside it (ADR 0012). That stopped working when the library became
+ * server-wide (ADR 0020). Dedup is a single `idx_photos_hash` over the whole
+ * catalog now rather than `(owner_id, hash)`, and these fixtures are solid
+ * colours — so four copies of `july.jpg` were four identical byte streams that
+ * collapsed into one Photo row pointing at whichever file the walk reached
+ * first. `remove-photo` then deleted a file the catalog was not referring to,
+ * and the prune scenario watched nothing happen.
+ *
+ * Flat, the mutation is the only copy, so a scan has to notice it. The cost is
+ * that scenarios mutating fixtures cannot run beside each other, which is why
+ * the desktop profile is down to one worker.
  */
-function photosRootFor(owner) {
-  if (!owner || owner.includes('/') || owner.includes('\\') || owner === '..') {
-    throw new Error(`refusing to use ${JSON.stringify(owner)} as a fixture folder name`);
-  }
-  return join(photosDir, owner);
-}
+const photosDir = join(e2eRoot, '.work', 'photos');
 const cacheRoot = join(e2eRoot, '.work', 'cache');
 const dbRoot = join(e2eRoot, '.work', 'db');
 const NO_EXIF_WHEN = new Date('2023-03-15T09:00:00.000Z');
@@ -109,10 +113,9 @@ function fixtureByName(file) {
   return spec;
 }
 
-export async function writeFixture(spec, datetime = spec.datetime, owner = E2E_OWNERS[0]) {
-  const photosRoot = photosRootFor(owner);
-  await mkdir(photosRoot, { recursive: true });
-  const dest = join(photosRoot, spec.file);
+export async function writeFixture(spec, datetime = spec.datetime) {
+  await mkdir(photosDir, { recursive: true });
+  const dest = join(photosDir, spec.file);
   let body = solidJpeg(...spec.rgb);
   if (datetime) {
     body = withDateTimeOriginal(body, datetime);
@@ -143,22 +146,38 @@ export async function setNoExifTimes(filePath) {
   }
 }
 
-/** Rebuilds one owner's fixture folder from scratch. */
-export async function prepareOwner(owner = E2E_OWNERS[0]) {
-  const photosRoot = photosRootFor(owner);
-  await rm(photosRoot, { recursive: true, force: true });
-  await mkdir(photosRoot, { recursive: true });
+/**
+ * Rebuilds the fixture folder from scratch, emptying it rather than replacing
+ * it.
+ *
+ * The directory itself must survive, and this is not a style preference.
+ * `.work/photos` is a bind mount, and Docker binds the inode, not the path:
+ * delete the directory on the host and the running container keeps the old,
+ * now-unreachable one. `/data/photos` then reads as empty for the rest of that
+ * container's life while the host shows eleven files. A walk discovers
+ * nothing, the prune concludes every Original is gone, and all eleven Photos
+ * get a `deleted_at` — an empty timeline with a `complete` scan behind it.
+ *
+ * The per-owner layout hid this, because it only ever removed
+ * `photos/<owner>/` beneath the mount point.
+ */
+export async function prepareFixtures() {
+  await mkdir(photosDir, { recursive: true });
+  for (const entry of await readdir(photosDir)) {
+    await rm(join(photosDir, entry), { recursive: true, force: true });
+  }
   for (const spec of FIXTURES) {
-    await writeFixture(spec, spec.datetime, owner);
+    await writeFixture(spec, spec.datetime);
   }
 }
 
 /**
- * Prepares the stack's shared directories and every worker's fixtures.
+ * Prepares the stack's directories and the fixtures.
  *
- * All slots are written at stack-up time rather than lazily per worker,
- * because the frontend starts an index run itself the first time an owner's
- * library is empty: the photos have to be on disk before any worker signs in.
+ * The photos go down before the stack comes up, because `stack.mjs` registers
+ * the Folder pointing at them as soon as the backend answers, and creating a
+ * Folder queues a scan. An empty directory at that moment means a scan that
+ * finds nothing and a library that stays empty until something asks again.
  */
 export async function prepareAll() {
   await mkdir(cacheRoot, { recursive: true });
@@ -166,47 +185,26 @@ export async function prepareAll() {
   // bind-mount directory as root. Creating it here, as the developer, keeps
   // the container able to write the SQLite catalog on Linux.
   await mkdir(dbRoot, { recursive: true });
-  for (const owner of E2E_OWNERS) {
-    await prepareOwner(owner);
-  }
+  await prepareFixtures();
 }
 
-export async function setExif(file, datetime, owner = E2E_OWNERS[0]) {
-  await writeFixture(fixtureByName(file), datetime, owner);
+export async function setExif(file, datetime) {
+  await writeFixture(fixtureByName(file), datetime);
 }
 
-export async function removePhoto(file, owner = E2E_OWNERS[0]) {
-  await unlink(join(photosRootFor(owner), file));
+export async function removePhoto(file) {
+  await unlink(join(photosDir, file));
 }
 
-export async function relocatePhoto(from, to, owner = E2E_OWNERS[0]) {
-  const photosRoot = photosRootFor(owner);
-  await rename(join(photosRoot, from), join(photosRoot, to));
+export async function relocatePhoto(from, to) {
+  await rename(join(photosDir, from), join(photosDir, to));
 }
 
 const isMain =
   !!process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 
-/**
- * Pulls `--owner <email>` out of the argument list, wherever it sits.
- *
- * Only a bootstrapped worker account is accepted: an unknown email would
- * create a fixture folder nothing indexes, and the scenario that asked for it
- * would then fail somewhere far from the typo.
- */
-export function takeOwner(argv) {
-  const at = argv.indexOf('--owner');
-  if (at < 0) return { owner: E2E_OWNERS[0], rest: argv };
-  const owner = argv[at + 1];
-  if (!E2E_OWNERS.includes(owner)) {
-    throw new Error(`--owner must be one of ${E2E_OWNERS.join(', ')}, got ${String(owner)}`);
-  }
-  return { owner, rest: [...argv.slice(0, at), ...argv.slice(at + 2)] };
-}
-
 if (isMain) {
-  const { owner, rest: argv } = takeOwner(process.argv.slice(2));
-  const [cmd, file, destOrDate, ...rest] = argv;
+  const [cmd, file, destOrDate, ...rest] = process.argv.slice(2);
   if (cmd === 'set-exif') {
     const datetime = [destOrDate, ...rest].filter(Boolean).join(' ');
     if (!file || !datetime) {
@@ -215,21 +213,23 @@ if (isMain) {
       );
       process.exit(1);
     }
-    await setExif(file, datetime, owner);
+    await setExif(file, datetime);
   } else if (cmd === 'remove-photo') {
     if (!file) {
       console.error('Usage: node scripts/prepare-fixtures.mjs remove-photo <file.jpg>');
       process.exit(1);
     }
-    await removePhoto(file, owner);
+    await removePhoto(file);
   } else if (cmd === 'relocate-photo') {
     if (!file || !destOrDate) {
       console.error('Usage: node scripts/prepare-fixtures.mjs relocate-photo <from.jpg> <to.jpg>');
       process.exit(1);
     }
-    await relocatePhoto(file, destOrDate, owner);
-  } else if (cmd === 'prepare-owner') {
-    await prepareOwner(owner);
+    await relocatePhoto(file, destOrDate);
+  } else if (cmd === 'prepare') {
+    // The photos only. `prepare-all` also makes the cache and catalog
+    // directories, which is stack-up's business and not a scenario's.
+    await prepareFixtures();
   } else {
     await prepareAll();
   }

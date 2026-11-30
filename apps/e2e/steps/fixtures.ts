@@ -11,11 +11,13 @@ const e2eRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const prepareScript = join(e2eRoot, 'scripts', 'prepare-fixtures.mjs');
 
 /**
- * The account this worker owns (ADR 0012).
+ * The account this worker signs in as (ADR 0012).
  *
  * `parallelIndex`, not `workerIndex`: a worker that is restarted after a crash
  * gets a fresh `workerIndex` but keeps its parallel slot, so this stays within
- * the accounts the stack bootstrapped.
+ * the accounts the stack bootstrapped. Both profiles run one worker now, so in
+ * practice this is always slot 0 — the mapping is kept because Albums and
+ * favorites are still per-reader, which is what a second worker would need.
  */
 export function currentOwner(): string {
   return ownerEmail(test.info().parallelIndex);
@@ -28,17 +30,20 @@ export function markFixturesDirty() {
 }
 
 /**
- * Runs the fixture script against this worker's own photo folder.
+ * Runs the fixture script against the one fixture folder there is.
  *
- * Module state is per worker process, as is the folder, so a scenario that
- * removes or relocates a photo cannot disturb a scenario running beside it.
+ * The default is `prepare`, not the script's own default: bare
+ * `prepare-fixtures` also creates the cache and catalog directories, which is
+ * stack-up's business and not a scenario's.
  *
- * The default is `prepare-owner`, not the script's own default: bare
- * `prepare-fixtures` rebuilds *every* worker's folder, which is right at stack
- * up and destructive from inside a running scenario.
+ * There is no `--owner` any more. Per-owner folders were how mutating
+ * scenarios stayed out of each other's way, and a server-wide library made
+ * them worse than useless: identical fixture bytes in four folders dedup to
+ * one Photo row, so a deletion in one folder changed nothing the catalog could
+ * see. One folder and one worker instead.
  */
-export function runPrepareFixtures(args: string[] = ['prepare-owner']) {
-  const result = spawnSync(process.execPath, [prepareScript, ...args, '--owner', currentOwner()], {
+export function runPrepareFixtures(args: string[] = ['prepare']) {
+  const result = spawnSync(process.execPath, [prepareScript, ...args], {
     encoding: 'utf8',
     cwd: e2eRoot,
   });

@@ -201,6 +201,14 @@ export async function up(options = {}) {
       await waitFor(config.origin, 170_000);
       await waitFor(config.healthz, 60_000);
     }
+    // After the wait, because it talks to the running server, and before
+    // Playwright starts, because every scenario but the empty-state ones needs
+    // a library. Photos on disk are not a library — a Folder row is what the
+    // indexer walks (see scripts/source.mjs).
+    if (!options.skipSource) {
+      const { ensureSource } = await import(pathToFileURL(join(scriptsDir, 'source.mjs')).href);
+      await ensureSource({ origin: config.origin });
+    }
   } catch (err) {
     if (!options.skipLogs) await dumpLogs(config);
     throw err;
