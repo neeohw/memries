@@ -139,8 +139,8 @@ has to change.
 The CLI remains an idempotent fallback (hash skip unless `-force`):
 
 ```bash
-docker compose exec backend indexer                       # every folder
-docker compose exec backend indexer -source 123           # one folder id
+docker compose exec backend memries-indexer              # every folder
+docker compose exec backend memries-indexer -source 123  # one folder id
 ```
 
 Libraries already populated by the CLI are treated as a completed initial import and are not re-scanned automatically.
@@ -492,7 +492,7 @@ the catalog and the thumbnail cache, both of which a scan rebuilds.
 - **`unknown flag --build`** — Two-step instead: `docker compose build && docker compose up -d`.
 - **"Memries does not know who you are" instead of photos** — a 401 from `/api/me`, which now means the proxy did not pass an identity rather than a missing session. If it says it could not reach the server instead, the backend is down.
 - **Empty library** — no folders yet. An admin adds one under the gear → **Folders** and presses **Scan now**.
-- **Broken featured photos / `/api/original/...` errors** — the timeline uses thumbs; the viewer falls back to a thumb if the original file is gone. Replacing or renaming the folder after a first import triggers another scan on refresh. Admins can also press **Scan now** on a folder. CLI fallback: `docker compose exec backend indexer`.
+- **Broken featured photos / `/api/original/...` errors** — the timeline uses thumbs; the viewer falls back to a thumb if the original file is gone. Replacing or renaming the folder after a first import triggers another scan on refresh. Admins can also press **Scan now** on a folder. CLI fallback: `docker compose exec backend memries-indexer`.
 
 ## Next phases
 

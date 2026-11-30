@@ -52,8 +52,16 @@ FROM debian:trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates libvips42t64 ffmpeg \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=builder /repo/apps/backend/bin/server /usr/local/bin/server
-COPY --from=builder /repo/apps/backend/bin/indexer /usr/local/bin/indexer
+# The installed names are memries-server and memries-indexer, matching the
+# .deb and the systemd unit (ADR 0030). This is not cosmetic: the server
+# spawns the indexer as a child and finds it by resolving
+# index.IndexerBinary beside its own executable rather than through PATH
+# (ADR 0004). Install the indexer under any other name and every scan fails
+# with "memries-indexer is not beside the server", while the server itself
+# starts and serves happily. Renaming either one means changing that constant
+# too.
+COPY --from=builder /repo/apps/backend/bin/server /usr/local/bin/memries-server
+COPY --from=builder /repo/apps/backend/bin/indexer /usr/local/bin/memries-indexer
 USER 1000:1000
 EXPOSE 8080
-ENTRYPOINT ["server"]
+ENTRYPOINT ["memries-server"]
