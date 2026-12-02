@@ -63,9 +63,15 @@ type Photo struct {
 	Dims        Dims       `json:"dims"`
 	Orientation int        `json:"orientation"`
 	EXIF        EXIF       `json:"exif"`
-	Thumbs      Thumbs     `json:"thumbs"`
-	ImportedAt  time.Time  `json:"imported_at"`
-	DeletedAt   *time.Time `json:"deleted_at"`
+	// Folder is the name of the Source this file sits in and FolderPath its
+	// path below that Source's root — what the viewer shows a reader who
+	// wants to know which file they are looking at. Read from the sources
+	// table on the way out, never stored on the row (see folders.go).
+	Folder     string     `json:"folder,omitempty"`
+	FolderPath string     `json:"folder_path,omitempty"`
+	Thumbs     Thumbs     `json:"thumbs"`
+	ImportedAt time.Time  `json:"imported_at"`
+	DeletedAt  *time.Time `json:"deleted_at"`
 }
 
 type User struct {

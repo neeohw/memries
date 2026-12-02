@@ -33,6 +33,14 @@ export interface Photo {
   width: number;
   height: number;
   favorite: boolean;
+  /**
+   * The name of the indexed Folder this file sits in, and its path below that
+   * Folder's root — what the viewer names on hover. Empty for a row whose
+   * Folder the catalog no longer knows, which keeps its whole path in
+   * `folderPath` instead (ADR 0013).
+   */
+  folder?: string;
+  folderPath?: string;
   people?: string[];
   alt: string;
 }

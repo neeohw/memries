@@ -33,8 +33,22 @@ describe('api mapping', () => {
       width: 4000,
       height: 3000,
       favorite: false,
+      folder: '',
+      folderPath: '',
       alt: 'Photo',
     });
+  });
+
+  // Where the file sits, for the viewer's hover caption: the Folder's name
+  // from the admin page and the path below its root (ADR 0013).
+  it('carries the indexed Folder and the path inside it', () => {
+    const photo = mapPhoto({
+      _key: 'abc123',
+      folder: 'NAS photos',
+      folder_path: 'galleries/Fairphone/PXL_1.jpg',
+    });
+    expect(photo.folder).toBe('NAS photos');
+    expect(photo.folderPath).toBe('galleries/Fairphone/PXL_1.jpg');
   });
 
   // A clip is the same row with a kind and a length. Anything the server does

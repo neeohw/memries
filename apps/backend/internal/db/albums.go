@@ -192,7 +192,13 @@ func (s *Store) albumPhotos(ctx context.Context, viewer, albumID string) ([]Phot
 		photos = append(photos, *p)
 		ids = append(ids, p.Key)
 	}
-	return photos, ids, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	if err := s.labelFolders(ctx, photos); err != nil {
+		return nil, nil, err
+	}
+	return photos, ids, nil
 }
 
 func (s *Store) GetAlbumView(ctx context.Context, ownerID, albumID string) (*AlbumDetail, error) {

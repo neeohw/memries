@@ -19,6 +19,15 @@ so a slow or read-only Source never becomes the thumbnail store.
   A Photo's `storage.path` is `<source key>/<path inside the Source>` and
   `storage.backend` is `source`, so identity, prune and `/api/original` work
   on those keys unchanged.
+- **What a reader is shown.** The key is for the server; a reader is shown the
+  Folder's name as the admin typed it plus the path below that Folder's root,
+  as one line along the bottom of the open photo, on hover. Both halves are
+  read from the `sources` table when a photo is read (`db/folders.go`), never
+  copied onto the row: renaming a Folder relabels every photo in it with no
+  reindex. A path whose first segment is no Folder this catalog knows — a row
+  from before Sources, or one whose Folder was removed — keeps its whole path
+  and is shown no name, because the bare key names nothing a reader has seen.
+  The Folder's `location`, the absolute path on the server, stays admin-only.
 - **Backends.** `storage.OpenLocal` requires an existing directory, so an
   unmounted disk is an error rather than an empty library that prunes
   everything. `storage.WebDAV` is read-only. Network shares are mounted on the
