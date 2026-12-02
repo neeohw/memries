@@ -33,6 +33,7 @@ Stay in this repository. Do not read or edit parent directories.
 | [0030](docs/adr/0030-debian-package.md) | A .deb installs the API as a systemd service on 127.0.0.1 plus the built SPA; nginx or Apache serves it and proxies `/api` and `/auth` from the same origin |
 | [0019](docs/adr/0019-pointer-driven-timeline-zoom.md) | Granularity is a 3-step zoom ladder (year/month/week, no day); Ctrl+wheel and pinch, − level + control replaces the radiogroup, period headings drill in, level kept in `sessionStorage` |
 | [0031](docs/adr/0031-year-view-is-a-summary.md) | Year view reads `/api/photos/summary` — a few photos per month per year plus each year's real count — not the feed; the gap is named under each strip, and drilling out scopes `/api/photos` with `to` set to the year after what was clicked and pages down to it. Opening a photo there also zooms the list behind the viewer to its week |
+| [0033](docs/adr/0033-photo-upload.md) | **Proposed, not built.** Reader-facing photo upload into a writable local Folder, indexed per file; names the gaps in the request and the five open questions |
 
 ## Contexts
 
