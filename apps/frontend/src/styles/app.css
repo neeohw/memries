@@ -250,6 +250,31 @@
     }
   }
 
+  /*
+   * Which file the open photo is, named along the bottom of the stage.
+   *
+   * Hover only, and only where hovering is a thing the device does: a pointer
+   * resting on the picture is a reader asking about it, and on a phone there
+   * is no such gesture — a permanently visible caption over every photo is
+   * not what was asked for. `hover: hover` leaves the touchscreen alone
+   * without hiding it from a touchscreen laptop's mouse.
+   *
+   * Fading rather than appearing, because it sits over the picture.
+   */
+  .viewer-location {
+    opacity: 0;
+  }
+
+  @media (hover: hover) {
+    .viewer-location {
+      transition: opacity 200ms ease;
+    }
+
+    [data-viewer-stage]:hover .viewer-location {
+      opacity: 1;
+    }
+  }
+
   .album-card {
     transition:
       transform 300ms cubic-bezier(0.22, 1, 0.36, 1),

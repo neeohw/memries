@@ -41,6 +41,37 @@ describe('PhotoViewer', () => {
     );
   });
 
+  // Which file this is, for a reader who wants to find it on disk: the
+  // indexed Folder's name and the path below its root. In the DOM whenever
+  // the server sent one — the stylesheet is what keeps it to a hover, so a
+  // phone is not given a caption over every photo (ADR 0013).
+  it("names the file's Folder and the path inside it", () => {
+    const props = {
+      activeId: 'p1',
+      origin: null,
+      onClose: () => {},
+      onChange: () => {},
+      onToggleFavorite: () => {},
+      albums: [],
+      onAddToAlbum: () => {},
+    };
+    const filed = testPhoto({
+      folder: 'NAS photos',
+      folderPath: 'galleries/Fairphone/PXL_1.jpg',
+    });
+
+    const { rerender } = render(<PhotoViewer {...props} photos={[filed]} />);
+    const caption = document.querySelector('[data-viewer-location]');
+    expect(caption).toHaveTextContent('NAS photos · galleries/Fairphone/PXL_1.jpg');
+    // The whole path, for one the pill had to truncate.
+    expect(caption).toHaveAttribute('title', 'NAS photos · galleries/Fairphone/PXL_1.jpg');
+
+    // A row from before Folders existed has nothing to say, and says nothing
+    // rather than showing an empty pill over the photo.
+    rerender(<PhotoViewer {...props} photos={[testPhoto()]} />);
+    expect(document.querySelector('[data-viewer-location]')).toBeNull();
+  });
+
   // A laptop stage is landscape and every portrait photo disagrees with it, so
   // a rule meant for a phone turned them all a quarter turn on the desktop.
   // The turn belongs to a touch screen with no hover, and nothing else.

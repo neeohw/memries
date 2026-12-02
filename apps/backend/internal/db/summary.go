@@ -143,7 +143,13 @@ func (s *Store) sampleByMonth(ctx context.Context, viewer string, perMonth int) 
 		}
 		out = append(out, *p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.labelFolders(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // yearOf reads the year off the local capture clock, which is the same text

@@ -22,6 +22,14 @@ export type ApiPhoto = {
   taken_at_local?: string;
   dims?: { w?: number; h?: number };
   favorite?: boolean;
+  /**
+   * Where the file sits: the Folder's name from the admin page, and the path
+   * below that Folder's root. The server reads both from the sources table on
+   * the way out, so a renamed Folder relabels its photos with no reindex
+   * (ADR 0013).
+   */
+  folder?: string;
+  folder_path?: string;
 };
 
 export type ApiTimelineBucket = {
@@ -227,6 +235,8 @@ export function mapPhoto(raw: ApiPhoto): Photo {
     width: raw.dims?.w || 1,
     height: raw.dims?.h || 1,
     favorite: raw.favorite === true,
+    folder: raw.folder ?? '',
+    folderPath: raw.folder_path ?? '',
     alt: kind === 'video' ? 'Video' : 'Photo',
   };
 }

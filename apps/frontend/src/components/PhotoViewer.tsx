@@ -4,6 +4,7 @@ import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { formatCompactDate, formatDayLabel, formatTime } from '../lib/formatDate';
 import { photoViewerAlt } from '../lib/photoName';
 import { VideoStage } from './VideoStage';
+import { photoLocation } from '../lib/photoLocation';
 import { viewerFallbackSrc } from '../lib/photoSrc';
 import { resolveViewerGesture } from '../lib/viewerGesture';
 import { rotatedFit, screenTurnsPhotos, shouldRotatePhoto } from '../lib/viewerRotation';
@@ -333,6 +334,9 @@ export function PhotoViewer({
     h: stageBox.h || window.innerHeight,
   };
   const rotated = shouldRotatePhoto(photo, frame, screenTurns);
+  // Which file this is: the indexed Folder's name and the path below it, shown
+  // while a pointer rests on the picture (ADR 0013).
+  const fileLocation = photoLocation(photo);
   const fit = rotated && stageBox.w && stageBox.h ? rotatedFit(stageBox) : null;
   // Only the turn: the drag lives on the layer above, which keeps it in screen
   // coordinates so a sideways swipe moves sideways whichever way the picture
@@ -586,6 +590,32 @@ export function PhotoViewer({
                 </div>
                 {peek(nextPhoto, 'next')}
               </div>
+              {/*
+                Over the photo rather than under the stage: the stage is what
+                is left between the header and the bottom of the dialog, and a
+                row of its own would take height from the picture on every
+                screen to say something a reader asks for occasionally. The
+                caption is one line however deep the path is, with the whole
+                of it in the tooltip.
+              */}
+              {fileLocation && (
+                <div className="viewer-location pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-3 pb-2">
+                  {/*
+                    The pill takes pointer events back, so resting on it shows
+                    the whole path as a tooltip — a title on an element the
+                    pointer cannot reach never opens one. A drag that starts
+                    here still drags: the event bubbles to the stage, which is
+                    where the gesture handlers are.
+                  */}
+                  <p
+                    data-viewer-location
+                    title={fileLocation}
+                    className="pointer-events-auto max-w-full truncate rounded-full bg-black/60 px-3 py-1 text-[11px] text-white/90"
+                  >
+                    {fileLocation}
+                  </p>
+                </div>
+              )}
             </div>
             <button
               type="button"

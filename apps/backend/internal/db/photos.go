@@ -38,7 +38,14 @@ func (s *Store) GetPhoto(ctx context.Context, viewer, key string) (*Photo, error
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return p, err
+	if err != nil {
+		return nil, err
+	}
+	// Where the file sits, for a reader who asks (folders.go).
+	if err := s.labelFolder(ctx, p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 type Bucket struct {
@@ -147,6 +154,9 @@ func (s *Store) PhotosFiltered(ctx context.Context, viewer string, from, to time
 		return nil, "", err
 	}
 	page, next := ClipPage(out, limit)
+	if err := s.labelFolders(ctx, page); err != nil {
+		return nil, "", err
+	}
 	return page, next, nil
 }
 
