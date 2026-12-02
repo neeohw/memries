@@ -39,13 +39,63 @@ Two things the parser must get right, because it runs over whatever is on the
 disk:
 
 - **The whole file, not a window.** EXIF was read from the first 64KB, which
-  is right for JPEG (APP1 is at the front) and wrong for HEIF, where the Exif
-  item can sit after the image data. The indexer already holds every byte to
-  hash it, so HEIF gets the full slice.
+  was wrong for HEIF, where the Exif item can sit after the image data, and
+  wrong for JPEG too, though it took longer to notice. The indexer already
+  holds every byte to hash it, so HEIF gets the full slice and a JPEG's
+  segment is walked to (see below).
 - **No panics.** Every box size, item count and extent offset is
   bounds-checked, and box nesting is depth-limited. A truncated or corrupt
   photo must be "no EXIF here", not a dead index run. Tests truncate the
   fixture at every length and flip every byte to three values.
+
+### A JPEG's EXIF segment is walked to, not searched for in a window
+
+"APP1 is at the front" is true and not enough. The segment's length is a
+`uint16` that counts itself, so one EXIF segment can be 65,537 bytes; behind a
+JFIF APP0 a full one already ends past any 64KB of file. Worse, EXIF need not
+be the first APP1: a writer that emits XMP, a Photoshop block or a Ducky
+segment ahead of it puts the EXIF segment tens of kilobytes in.
+
+Either way the window held part of a segment, which is not a short read but no
+read at all — goexif reports "failed to find exif intro marker" or an
+unexpected EOF, `ParseAny` returns an error, and the file is filed under its
+filesystem timestamp. This was found by construction rather than in the
+library: no photo on the box has metadata that large. It is fixed because the
+failure is silent and the fix is smaller than the window was.
+
+So `jpegEXIFSegment` walks the markers — each segment says how long it is —
+and hands goexif the EXIF segment wrapped in the smallest JPEG that holds it.
+Nothing is truncated, the frame behind it is never read, and the six bytes
+that mark EXIF cannot be matched inside compressed data, which a search of a
+window could do. The window constant stays as the fallback for a bare TIFF
+block or a frame whose markers do not parse.
+
+### A broken sub-IFD loses the sub-IFD, not the photo
+
+Two photos out of thousands were filed weeks from when they were taken, under
+their file timestamps. They are Fairphone 4 JPEGs with a 590-byte EXIF
+segment, a good `DateTimeOriginal`, `OffsetTimeOriginal` of `+02:00` — and a
+GPS sub-IFD holding one entry of zero length. goexif refuses that with
+`loading GPS sub-IFD: ... zero length tag value`.
+
+But it refuses it *afterwards*. goexif parses IFD0 and the EXIF sub-IFD first
+and returns them along with the error, and it says which kind of error it is:
+`IsCriticalError` is false for a sub-IFD that would not load. `Parse` treated
+every error as fatal and threw the capture time away with the coordinates.
+
+So an error that goexif does not call critical is no longer fatal, as long as
+it handed something back: the photo keeps its time, its orientation and its
+camera, and what is lost is the sub-IFD that was broken — those two have no
+coordinates. A corrupt file with nothing readable in it is still an error.
+
+The same files write an EXIF orientation of `0`, which the standard does not
+define (1 to 8). Out of range now reads as 1 rather than being stored as a
+number nothing downstream can act on.
+
+Byte order was the first suspicion, because these two were the library's only
+big-endian files. It is not the cause: the walk of the raw IFDs reads either
+order, and a little-endian file with the same broken sub-IFD fails
+identically. Worth recording, so the next person does not start there.
 
 ### The offset-time tags are read from the raw IFDs
 

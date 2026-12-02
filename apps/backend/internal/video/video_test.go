@@ -167,7 +167,7 @@ func TestProbeReportsAFileItCannotRead(t *testing.T) {
 // ladder, which is what keeps video out of the timeline's vocabulary.
 func TestPosterReturnsAJPEGFrame(t *testing.T) {
 	needFFmpeg(t)
-	jpg, err := Poster(context.Background(), sample(t), 2000)
+	jpg, err := Poster(context.Background(), sample(t), Info{DurationMS: 2000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestPosterHandlesAClipShorterThanTheSeekPoint(t *testing.T) {
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("make sample: %v: %s", err, b)
 	}
-	jpg, err := Poster(context.Background(), short, 400)
+	jpg, err := Poster(context.Background(), short, Info{DurationMS: 400})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestPosterHandlesAClipShorterThanTheSeekPoint(t *testing.T) {
 
 func TestPosterReportsAFileItCannotRead(t *testing.T) {
 	needFFmpeg(t)
-	if _, err := Poster(context.Background(), filepath.Join(t.TempDir(), "absent.mp4"), 0); err == nil {
+	if _, err := Poster(context.Background(), filepath.Join(t.TempDir(), "absent.mp4"), Info{}); err == nil {
 		t.Error("want an error")
 	}
 }
@@ -216,7 +216,9 @@ func TestPosterSurvivesAnInvalidColourSpace(t *testing.T) {
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("make sample: %v: %s", err, b)
 	}
-	jpg, err := Poster(context.Background(), bad, 2000)
+	// The codec is what picks the repair: the bitstream filter that rewrites
+	// the matrix is h264's own.
+	jpg, err := Poster(context.Background(), bad, Info{DurationMS: 2000, Codec: "h264"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +240,7 @@ func TestPosterFallsBackWhenNothingIsAtTheSeekPoint(t *testing.T) {
 		t.Fatalf("make sample: %v: %s", err, b)
 	}
 	// 0 is what Probe reports for a container that does not say.
-	jpg, err := Poster(context.Background(), short, 0)
+	jpg, err := Poster(context.Background(), short, Info{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +257,7 @@ func TestPosterReportsEveryAttemptItTried(t *testing.T) {
 	if err := os.WriteFile(bad, []byte("this is not a video"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Poster(context.Background(), bad, 0)
+	_, err := Poster(context.Background(), bad, Info{})
 	if err == nil {
 		t.Fatal("want an error")
 	}
@@ -272,7 +274,7 @@ func TestPosterStopsWhenTheScanIsCancelled(t *testing.T) {
 	needFFmpeg(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Poster(ctx, sample(t), 2000); !errors.Is(err, context.Canceled) {
+	if _, err := Poster(ctx, sample(t), Info{DurationMS: 2000}); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }

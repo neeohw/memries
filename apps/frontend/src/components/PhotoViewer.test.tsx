@@ -41,6 +41,45 @@ describe('PhotoViewer', () => {
     );
   });
 
+  // The thumbnail and the original are drawn in the same box, so the picture
+  // does not jump when the original arrives. `max-width` alone never enlarged
+  // an image, so on a laptop the 1024 thumb of a landscape photo sat at 1024
+  // wide while the original filled the stage.
+  it('draws the photo in the box its own dimensions earn', () => {
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 1400,
+      height: 760,
+      top: 0,
+      left: 0,
+      bottom: 760,
+      right: 1400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    try {
+      const landscape = testPhoto({ width: 4000, height: 3000 });
+      render(
+        <PhotoViewer
+          photos={[landscape]}
+          activeId={landscape.id}
+          origin={null}
+          onClose={() => {}}
+          onChange={() => {}}
+          onToggleFavorite={() => {}}
+          albums={[]}
+          onAddToAlbum={() => {}}
+        />,
+      );
+      const img = screen.getByRole('img');
+      // The stage height binds: 760 tall, and the width that keeps 4:3.
+      expect(img.style.width).toBe('1013px');
+      expect(img.style.height).toBe('760px');
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   // Which file this is, for a reader who wants to find it on disk: the
   // indexed Folder's name and the path below its root. In the DOM whenever
   // the server sent one — the stylesheet is what keeps it to a hover, so a
