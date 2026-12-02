@@ -41,6 +41,46 @@ describe('PhotoViewer', () => {
     );
   });
 
+  // A laptop stage is landscape and every portrait photo disagrees with it, so
+  // a rule meant for a phone turned them all a quarter turn on the desktop.
+  // The turn belongs to a touch screen with no hover, and nothing else.
+  it('turns a photo the screen is the wrong shape for on a phone only', () => {
+    const upright = testPhoto({ width: 900, height: 1600 });
+    const props = {
+      photos: [upright],
+      activeId: upright.id,
+      origin: null,
+      onClose: () => {},
+      onChange: () => {},
+      onToggleFavorite: () => {},
+      albums: [],
+      onAddToAlbum: () => {},
+    };
+
+    // jsdom's window is 1024x768: a landscape stage, as a laptop is.
+    const { unmount } = render(<PhotoViewer {...props} />);
+    expect(screen.getByRole('img').style.transform).not.toContain('rotate');
+    unmount();
+
+    // A phone: coarse pointer, no hover. Every other query keeps the answer
+    // the suite's own stub gives, so reduced motion and the theme are
+    // untouched.
+    const real = window.matchMedia;
+    const phone = vi
+      .spyOn(window, 'matchMedia')
+      .mockImplementation((query: string) =>
+        query === '(pointer: coarse) and (hover: none)'
+          ? ({ ...real(query), matches: true } as MediaQueryList)
+          : real(query),
+      );
+    try {
+      render(<PhotoViewer {...props} />);
+      expect(screen.getByRole('img').style.transform).toContain('rotate(90deg)');
+    } finally {
+      phone.mockRestore();
+    }
+  });
+
   // "3 of 11" earns its row in an Album, where the set is finite and someone
   // chose it. In the library and in Favorites the set is the whole timeline,
   // paged as the reader moves, so the total says how much has loaded rather

@@ -2,6 +2,29 @@
 const WORTH_TURNING = 1.2;
 
 /**
+ * Whether the screen is one a photo may be turned on at all.
+ *
+ * A phone or a tablet: a screen whose reader turns the device rather than the
+ * picture, and whose short edge wastes most of the glass on a photo of the
+ * other shape. A desktop screen is never turned, because nothing about a
+ * laptop lets the reader meet a sideways picture halfway — there the turn is
+ * not an affordance, it is a photo shown wrong.
+ *
+ * `pointer: coarse` and `hover: none` together is that device, rather than a
+ * width: a touchscreen laptop has a coarse pointer and a mouse, and a narrow
+ * desktop window is still a desktop (the same pairing the stylesheet uses).
+ */
+export function screenTurnsPhotos(
+  matchMedia: (query: string) => { matches: boolean } = (query) => window.matchMedia(query),
+): boolean {
+  try {
+    return matchMedia('(pointer: coarse) and (hover: none)').matches;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Whether the viewer should draw this photo turned a quarter turn.
  *
  * A landscape photo on an upright phone uses a third of the glass. Turning the
@@ -11,15 +34,24 @@ const WORTH_TURNING = 1.2;
  * changes. Locking the screen orientation would take that knowledge away —
  * once locked, the page can only see the orientation it asked for.
  *
- * Only when the two disagree, and only when the photo is far enough from
- * square to gain anything. Turning a 5:4 snapshot wins a few percent of area
- * and costs the reader a reorientation, so `WORTH_TURNING` holds the line at
- * 6:5. A square photo never turns, whatever the screen is doing.
+ * Only on a screen that turns photos at all, only when photo and screen
+ * disagree, and only when the photo is far enough from square to gain
+ * anything. Turning a 5:4 snapshot wins a few percent of area and costs the
+ * reader a reorientation, so `WORTH_TURNING` holds the line at 6:5. A square
+ * photo never turns, whatever the screen is doing.
+ *
+ * `screenTurns` is asked for rather than read here, so the caller measures the
+ * device once instead of once per photo per render, and so this stays a
+ * function of its arguments. There is no default: a caller that forgot it
+ * would turn portrait photos sideways on every laptop in the house, which is
+ * exactly the regression this parameter exists to end.
  */
 export function shouldRotatePhoto(
   photo: { width?: number; height?: number } | null | undefined,
   frame: { w: number; h: number },
+  screenTurns: boolean,
 ): boolean {
+  if (!screenTurns) return false;
   const width = photo?.width ?? 0;
   const height = photo?.height ?? 0;
   if (width <= 0 || height <= 0 || frame.w <= 0 || frame.h <= 0) return false;
