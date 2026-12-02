@@ -72,12 +72,20 @@ Run these directly. There is no skill to invoke for them.
 ```bash
 # Go — from apps/backend
 gofmt -l . && go vet ./... && go test ./...
+go test -race ./internal/index/   # the one package that runs goroutines
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/...   # the Pi is the target
 # The -tags vips build is cgo and cannot be checked on the host without
 # libvips. It is what Compose and the box run, server included, because the
 # server indexes in-process. `make build-pi` compiles both binaries in a
 # debian:trixie container, where the vips-only tests also run
 # ([0025](docs/adr/0025-heic-and-the-cgo-build.md)).
+#
+# `-race` is scoped to `internal/index` rather than `./...` because that is
+# where the concurrency is — four index workers and the Coordinator's status
+# goroutine — and it costs under two seconds there against about fifty for
+# the whole module, nearly all of it `internal/thumb`. Some of its tests
+# only fail under `-race`, so dropping the flag makes them pass and prove
+# nothing.
 
 # Frontend — from apps/frontend
 pnpm exec tsc --noEmit && pnpm exec vitest run

@@ -349,3 +349,32 @@ func TestCoordinatorStatusNotStartedWhenTheSourceSetChanged(t *testing.T) {
 		t.Fatalf("got %q, want %q", s.Status, StatusNotStarted)
 	}
 }
+
+// A job is the Coordinator's state, so every read of it belongs under `c.mu`.
+// `start` used to take its return snapshot after releasing the lock and after
+// launching the goroutine that runs the job, so the status handed back to the
+// caller was read while the run was already writing to it.
+//
+// Nothing here may touch `c.mu` between Start and the run getting going: a
+// second lock would order the two accesses and hide exactly what this is for.
+// So Start, then wait on the runner, which the run reaches only after it has
+// written the job's status. Run with `-race`; without it this test passes
+// either way.
+func TestCoordinatorStartDoesNotReadTheJobItHandedToTheRun(t *testing.T) {
+	runner := &fakeRunner{started: make(chan struct{}), block: make(chan struct{})}
+	c := NewCoordinator(context.Background(), runner, newMemStore(), memCounter{}, nil).
+		WithScopes(fixedScopes{{Prefix: "src-1"}})
+
+	queued, err := c.Start(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queued.Status != StatusQueued {
+		t.Errorf("Start returned %q, want %q", queued.Status, StatusQueued)
+	}
+
+	// The run has written the job by the time it calls the runner.
+	<-runner.started
+	close(runner.block)
+	waitStatus(t, c, StatusComplete)
+}

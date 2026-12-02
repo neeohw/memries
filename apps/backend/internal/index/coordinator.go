@@ -299,6 +299,10 @@ func (c *Coordinator) start(ctx context.Context, rerun bool) (Status, error) {
 	}
 	j := &job{status: StatusQueued}
 	c.jobs[ownerID] = j
+	// Taken here, under the lock. Returning `j.snapshot()` at the end of this
+	// function instead read the job the goroutine below had already started
+	// writing to.
+	queued := j.snapshot()
 	c.mu.Unlock()
 
 	now := time.Now().UTC()
@@ -314,7 +318,7 @@ func (c *Coordinator) start(ctx context.Context, rerun bool) (Status, error) {
 	}
 
 	go c.execute()
-	return j.snapshot(), nil
+	return queued, nil
 }
 
 func (c *Coordinator) execute() {
@@ -466,6 +470,11 @@ func (c *Coordinator) finish(ownerID, prefix, status string, res Result, errMsg 
 	}
 }
 
+// snapshot copies a job's state out as a Status.
+//
+// The caller holds `c.mu`: a job is the Coordinator's state and not its own,
+// so every field here is written by whichever goroutine is running the job
+// while readers ask for the status.
 func (j *job) snapshot() Status {
 	return Status{
 		Status:     j.status,
