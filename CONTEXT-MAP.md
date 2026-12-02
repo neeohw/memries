@@ -132,7 +132,8 @@ Migrations are embedded `.sql` under [internal/db/migrations](apps/backend/inter
 
 - The SQLite catalog is one file (`MEMRIES_DB_DSN`, bind-mounted at `/data/db`). `make db-clear` deletes it and its `-wal` / `-shm` siblings; photos and thumbs are untouched.
 - SQLite runs with `MaxOpenConns(1)` on purpose: catalog work is microseconds next to JPEG decoding, so serializing it removes every `SQLITE_BUSY` race. Index runs must keep write batches bounded.
-- A Photo key is normally the content hash (ADR 0005). When another Owner already holds that key, the indexer derives a distinct one, so identical bytes in two libraries stay two Photos.
+- A Photo key is normally the content hash (ADR 0005). There is one library, so the hash is the key outright and identical bytes are one Photo ([0020](docs/adr/0020-server-wide-library.md)).
+- Two Sources may overlap — a folder and the folder above it — and then one file is reachable under two keys, because a key is `<source id>/<path inside it>`. The photo is adopted, not indexed twice, and the **outer** Source owns the Original; a path the run no longer finds loses it whatever its depth, which is what lets the inner Source be disconnected without the photo going with it (ADR 0005).
 - Dev login: whatever `Remote-Email` the proxy in front sends; `admin@example.com` to match the example `admins.emails`. No password exists ([0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md)).
 - Sign-in failures are uniform on purpose: wrong password, unknown address and "no password set" all return the same 401 body and spend the same time. Do not add a reason to that response.
 - `thumb.Generate` takes the original's `[]byte`, not an `io.Reader`: the indexer already holds them for the sha256, and a reader meant holding every frame twice.
