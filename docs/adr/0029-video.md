@@ -63,6 +63,16 @@ is often the lens still adjusting, or black. A clip shorter than that uses its
 midpoint. ffmpeg applies the display matrix itself, so a portrait clip yields
 a portrait poster without the catalog knowing about rotation.
 
+The grab is a ladder, not one command, because a phone library holds files
+ffmpeg will not hand a frame to on the first ask. A seek by index is the fast
+path and what nearly every clip takes; a clip whose index lies gets the
+decoded stream seeked instead; a clip whose colour tags are a reserved value
+is re-opened with those tags overridden, which has to happen on the way in
+because such frames are refused where they enter the filter graph, before any
+`-vf` could repair them; and a clip with nothing a second in gives up its
+first frame. Only a file that has already failed pays for the extra runs, and
+a file that fails all four is reported with every attempt named.
+
 ### Nothing is transcoded, and nothing is rewritten
 
 The measurement above removed the reason to. Remuxing all 24 clips to `.mp4`

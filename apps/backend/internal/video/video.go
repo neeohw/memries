@@ -226,35 +226,112 @@ func camera(tags map[string]string) string {
 // up with the same 256/512/1024 set as a photo and the timeline needs to know
 // nothing about video at all. It also means the pure-Go build can make video
 // thumbnails: ffmpeg does the decoding, not libvips.
+//
+// A real library holds clips that do not give up a frame on the first ask, so
+// the grab is tried several ways before one is called posterless. Each way
+// fixes a failure seen on an actual phone library; see posterAttempts.
 func Poster(ctx context.Context, path string, durationMS int64) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, posterTimeout)
-	defer cancel()
-
 	at := posterAt
 	if durationMS > 0 && float64(durationMS)/1000 <= posterAt {
 		at = float64(durationMS) / 2000
 	}
 
-	// -ss before -i seeks by index rather than decoding up to the mark.
+	var failures []string
+	for _, a := range posterAttempts(at) {
+		jpg, err := a.run(ctx, path)
+		if err == nil {
+			return jpg, nil
+		}
+		// A cancelled scan is not a broken file: stop rather than spend the
+		// remaining attempts failing the same way.
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("ffmpeg poster %s: %w", path, ctx.Err())
+		}
+		failures = append(failures, a.what+": "+err.Error())
+	}
+	return nil, fmt.Errorf("ffmpeg poster %s at %.3fs: %s",
+		path, at, strings.Join(failures, "; "))
+}
+
+// posterAttempt is one way of asking ffmpeg for the frame. Options in before
+// come ahead of -i, so they apply to seeking and decoding; options in after
+// come behind it and apply to the decoded stream.
+type posterAttempt struct {
+	what   string
+	before []string
+	after  []string
+}
+
+// posterAttempts lists the grabs to try, in order. The first is what nearly
+// every file takes; the rest each answer a failure this library produced:
+//
+//   - A seek by index writes no frame at all when the index lies or is
+//     missing and the mark lands past the last frame ffmpeg can find. Seeking
+//     the decoded stream instead costs a second of decoding and finds it.
+//   - A file whose colour tags are a reserved value ("Invalid color space",
+//     written by some WhatsApp re-encodes) is rejected where the decoded
+//     frames enter the filter graph, before any filter runs — so no -vf can
+//     repair it and the values have to be overridden on the way in. They are
+//     overridden to unspecified rather than to bt709, which leaves ffmpeg to
+//     pick its own default for the frame size rather than asserting a matrix
+//     the file never named.
+//   - A clip with nothing a second in — shorter than its container claims,
+//     or truncated — still has a first frame.
+func posterAttempts(at float64) []posterAttempt {
+	ts := strconv.FormatFloat(at, 'f', 3, 64)
+	unspecifiedColour := []string{
+		"-colorspace", "unknown",
+		"-color_primaries", "unknown",
+		"-color_trc", "unknown",
+	}
+	return []posterAttempt{
+		{what: "index seek", before: []string{"-ss", ts}},
+		{what: "decoded seek", after: []string{"-ss", ts}},
+		{
+			what:   "index seek, colour tags overridden",
+			before: append(append([]string{}, unspecifiedColour...), "-ss", ts),
+		},
+		{
+			what:   "first frame, colour tags overridden",
+			before: unspecifiedColour,
+		},
+	}
+}
+
+// run performs one grab. Each attempt is bounded on its own, so a file that
+// needs the whole ladder can cost up to that many timeouts — only files that
+// have already failed once get there.
+func (a posterAttempt) run(ctx context.Context, path string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, posterTimeout)
+	defer cancel()
+
 	// -frames:v 1 with mjpeg writes one JPEG to stdout; no temporary file,
-	// and nothing touches the disk the cache lives on.
-	cmd := exec.CommandContext(ctx, "ffmpeg",
-		"-v", "error",
-		"-ss", strconv.FormatFloat(at, 'f', 3, 64),
-		"-i", path,
+	// and nothing touches the disk the cache lives on. -pix_fmt is named
+	// rather than left to ffmpeg because the JPEG format wants full-range
+	// YUV: ffmpeg 9 refuses to open its own mjpeg encoder for the limited
+	// range it picks by itself on some inputs.
+	args := append([]string{"-v", "error"}, a.before...)
+	args = append(args, "-i", path)
+	args = append(args, a.after...)
+	args = append(args,
 		"-frames:v", "1",
 		"-f", "image2",
 		"-vcodec", "mjpeg",
+		"-pix_fmt", "yuvj420p",
 		"-q:v", "3",
 		"pipe:1",
 	)
+
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("ffmpeg poster %s: %w: %s", path, err, strings.TrimSpace(errOut.String()))
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(errOut.String()))
 	}
+	// ffmpeg reports success and writes nothing when the mark is past the
+	// end of what it could decode.
 	if out.Len() == 0 {
-		return nil, fmt.Errorf("ffmpeg poster %s: no frame at %.3fs", path, at)
+		return nil, errors.New("no frame")
 	}
 	return out.Bytes(), nil
 }
