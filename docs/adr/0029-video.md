@@ -64,14 +64,33 @@ midpoint. ffmpeg applies the display matrix itself, so a portrait clip yields
 a portrait poster without the catalog knowing about rotation.
 
 The grab is a ladder, not one command, because a phone library holds files
-ffmpeg will not hand a frame to on the first ask. A seek by index is the fast
-path and what nearly every clip takes; a clip whose index lies gets the
-decoded stream seeked instead; a clip whose colour tags are a reserved value
-is re-opened with those tags overridden, which has to happen on the way in
-because such frames are refused where they enter the filter graph, before any
-`-vf` could repair them; and a clip with nothing a second in gives up its
-first frame. Only a file that has already failed pays for the extra runs, and
-a file that fails all four is reported with every attempt named.
+ffmpeg will not hand a frame to on the first ask. Three ways of reaching a
+frame — a seek by index, which is the fast path and what every healthy clip
+takes; a seek of the decoded stream, for a clip whose index lies; and the
+first frame, for a clip with nothing a second in, which in this library is a
+Pixel mp4 holding exactly one frame — and each of the three is tried again
+with the clip's colour tags repaired.
+
+That repair earns its own paragraph, because the obvious forms of it do not
+work. A WhatsApp re-encode here declares a reserved value for its matrix
+coefficients, and ffmpeg refuses the clip where the decoded frames enter the
+filter graph, before any filter runs: `scale=in_color_matrix`, `setparams`
+and `-noautoscale` are all downstream of the refusal and none of them helps.
+Overriding the decoder's properties with `-colorspace` ahead of `-i` works on
+ffmpeg 9 and does nothing on the ffmpeg 7 the box runs, because the stream's
+own value wins. What works on both is an **input bitstream filter**:
+`-bsf:v h264_metadata=matrix_coefficients=2` rewrites the value in the
+stream's headers on the way in, and fixes a bad bitstream as well as a
+container that lies about it. The filter is the codec's own, so the codec
+`Probe` already read decides which one, and 2 is "unspecified" — it leaves
+ffmpeg to pick its default rather than asserting a matrix the file never
+named. A codec with no metadata filter falls back to the decoder override.
+
+Only a file that has already failed pays for the extra runs, and the first
+three fail in milliseconds when the colour tags are the problem, because
+ffmpeg refuses them before it decodes anything. A file that fails all six is
+reported with the attempts grouped by what ffmpeg said, so the one line the
+Folders page has room for names more than the first attempt.
 
 ### Nothing is transcoded, and nothing is rewritten
 

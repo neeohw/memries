@@ -76,3 +76,37 @@ export function rotatedFit(stage: { w: number; h: number }): {
 } {
   return { maxWidth: stage.h, maxHeight: stage.w };
 }
+
+/**
+ * The box the open photo is drawn in, in CSS pixels.
+ *
+ * The stage used to size the picture with `max-height` and `max-width` alone,
+ * which caps an image and never enlarges one — so the thumbnail and the
+ * original were drawn at different sizes on a wide screen. The 1024 thumb of
+ * a landscape photo is 1024 wide; a laptop stage is wider than that, so the
+ * thumb sat at 1024 while the original that replaced it filled the stage, and
+ * the picture jumped the moment it arrived. A portrait photo hid the bug: its
+ * thumb is 1024 *tall*, which no laptop stage is.
+ *
+ * So the box is computed from the catalog's own dimensions instead, and both
+ * sources are drawn in it: the thumb is scaled up to the size the original
+ * will take, which is what a placeholder is for.
+ *
+ * `Math.min(…, 1)` keeps the old behaviour for a photo smaller than the
+ * stage: it is shown at its own size rather than enlarged past it.
+ *
+ * Null when there is nothing to compute from — a stage that has not been
+ * measured yet, or a row with no dimensions, where `max-*` still applies.
+ */
+export function viewerImageBox(
+  photo: { width?: number; height?: number } | null | undefined,
+  stage: { w: number; h: number },
+): { width: number; height: number } | null {
+  const width = photo?.width ?? 0;
+  const height = photo?.height ?? 0;
+  // 1 is what the API mapping uses for a row that recorded no dimensions, so
+  // anything under two pixels is "unknown" rather than a real photo.
+  if (width < 2 || height < 2 || stage.w <= 0 || stage.h <= 0) return null;
+  const scale = Math.min(stage.w / width, stage.h / height, 1);
+  return { width: Math.round(width * scale), height: Math.round(height * scale) };
+}

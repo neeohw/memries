@@ -7,7 +7,12 @@ import { VideoStage } from './VideoStage';
 import { photoLocation } from '../lib/photoLocation';
 import { viewerFallbackSrc } from '../lib/photoSrc';
 import { resolveViewerGesture } from '../lib/viewerGesture';
-import { rotatedFit, screenTurnsPhotos, shouldRotatePhoto } from '../lib/viewerRotation';
+import {
+  rotatedFit,
+  screenTurnsPhotos,
+  shouldRotatePhoto,
+  viewerImageBox,
+} from '../lib/viewerRotation';
 import type { Album, Photo } from '../models/photo';
 import {
   AlbumIcon,
@@ -338,6 +343,12 @@ export function PhotoViewer({
   // while a pointer rests on the picture (ADR 0013).
   const fileLocation = photoLocation(photo);
   const fit = rotated && stageBox.w && stageBox.h ? rotatedFit(stageBox) : null;
+  // A turned image is laid out in its own unturned box, so it is measured
+  // against the stage with the axes swapped.
+  const imageStage = fit ? { w: fit.maxWidth, h: fit.maxHeight } : stageBox;
+  // One box for both sources, so the thumb does not jump when the original
+  // replaces it.
+  const imageBox = viewerImageBox(photo, imageStage);
   // Only the turn: the drag lives on the layer above, which keeps it in screen
   // coordinates so a sideways swipe moves sideways whichever way the picture
   // is facing.
@@ -347,7 +358,13 @@ export function PhotoViewer({
   const peek = (neighbour: Photo | undefined, side: 'prev' | 'next') => {
     if (!neighbour) return null;
     const turn = shouldRotatePhoto(neighbour, frame, screenTurns);
-    const box = turn && stageBox.w && stageBox.h ? rotatedFit(stageBox) : null;
+    const turned = turn && stageBox.w && stageBox.h ? rotatedFit(stageBox) : null;
+    // The same box the photo itself gets, so a neighbour travelling in beside
+    // it is the size it will be once it arrives.
+    const box = viewerImageBox(
+      neighbour,
+      turned ? { w: turned.maxWidth, h: turned.maxHeight } : stageBox,
+    );
     return (
       <div
         aria-hidden
@@ -362,7 +379,7 @@ export function PhotoViewer({
           className="max-h-full max-w-full rounded-2xl object-contain shadow-lift"
           style={{
             transform: turn ? 'rotate(90deg)' : undefined,
-            ...(box ? { maxWidth: `${box.maxWidth}px`, maxHeight: `${box.maxHeight}px` } : null),
+            ...(box ? { width: `${box.width}px`, height: `${box.height}px` } : null),
           }}
         />
       </div>
@@ -576,10 +593,10 @@ export function PhotoViewer({
                       }`}
                       style={{
                         transform: imageTransform,
-                        // A turned element is measured in its own unturned box, so
-                        // the limits swap to fill the stage after the turn.
-                        ...(fit
-                          ? { maxWidth: `${fit.maxWidth}px`, maxHeight: `${fit.maxHeight}px` }
+                        // The size the original will be drawn at, given to the
+                        // thumbnail as well: see viewerImageBox.
+                        ...(imageBox
+                          ? { width: `${imageBox.width}px`, height: `${imageBox.height}px` }
                           : null),
                       }}
                       onError={() => {

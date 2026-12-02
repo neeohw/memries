@@ -365,7 +365,7 @@ func (i *Indexer) gatherVideo(ctx context.Context, info storage.ObjectInfo) (fac
 	f.durationMS = probe.DurationMS
 	f.exif.Camera = probe.Camera
 
-	poster, err := video.Poster(ctx, path, probe.DurationMS)
+	poster, err := video.Poster(ctx, path, probe)
 	if err != nil {
 		return facts{}, fmt.Errorf("poster: %w", err)
 	}

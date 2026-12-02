@@ -227,17 +227,19 @@ func camera(tags map[string]string) string {
 // nothing about video at all. It also means the pure-Go build can make video
 // thumbnails: ffmpeg does the decoding, not libvips.
 //
-// A real library holds clips that do not give up a frame on the first ask, so
-// the grab is tried several ways before one is called posterless. Each way
-// fixes a failure seen on an actual phone library; see posterAttempts.
-func Poster(ctx context.Context, path string, durationMS int64) ([]byte, error) {
+// info is what Probe already read: the length decides where the frame is
+// taken from, and the codec decides how a broken clip is repaired. A real
+// library holds clips that do not give up a frame on the first ask, so the
+// grab is tried several ways before one is called posterless; see
+// posterAttempts.
+func Poster(ctx context.Context, path string, info Info) ([]byte, error) {
 	at := posterAt
-	if durationMS > 0 && float64(durationMS)/1000 <= posterAt {
-		at = float64(durationMS) / 2000
+	if info.DurationMS > 0 && float64(info.DurationMS)/1000 <= posterAt {
+		at = float64(info.DurationMS) / 2000
 	}
 
-	var failures []string
-	for _, a := range posterAttempts(at) {
+	var failures posterFailures
+	for _, a := range posterAttempts(at, info.Codec) {
 		jpg, err := a.run(ctx, path)
 		if err == nil {
 			return jpg, nil
@@ -247,55 +249,136 @@ func Poster(ctx context.Context, path string, durationMS int64) ([]byte, error) 
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("ffmpeg poster %s: %w", path, ctx.Err())
 		}
-		failures = append(failures, a.what+": "+err.Error())
+		failures.add(a.what, err.Error())
 	}
-	return nil, fmt.Errorf("ffmpeg poster %s at %.3fs: %s",
-		path, at, strings.Join(failures, "; "))
+	return nil, fmt.Errorf("ffmpeg poster %s at %.3fs: %s", path, at, failures.String())
+}
+
+// posterFailures groups the attempts by what ffmpeg said about them.
+//
+// Six attempts quoting the same wall of ffmpeg stderr is a message no one can
+// read, and the Folders page has only so much room before it truncates — the
+// first report of this cut off after the first attempt and said nothing about
+// the other five. Attempts that failed the same way are named together, and
+// each distinct reason is quoted once.
+type posterFailures struct {
+	order  []string
+	byWhat map[string][]string
+}
+
+func (f *posterFailures) add(what, err string) {
+	if f.byWhat == nil {
+		f.byWhat = map[string][]string{}
+	}
+	if _, seen := f.byWhat[err]; !seen {
+		f.order = append(f.order, err)
+	}
+	f.byWhat[err] = append(f.byWhat[err], what)
+}
+
+func (f *posterFailures) String() string {
+	parts := make([]string, 0, len(f.order))
+	for _, err := range f.order {
+		parts = append(parts, strings.Join(f.byWhat[err], ", ")+": "+err)
+	}
+	return strings.Join(parts, "; ")
 }
 
 // posterAttempt is one way of asking ffmpeg for the frame. Options in before
-// come ahead of -i, so they apply to seeking and decoding; options in after
-// come behind it and apply to the decoded stream.
+// come ahead of -i, so they apply to the file, the seek and the decoder;
+// options in after come behind it and apply to the decoded stream.
 type posterAttempt struct {
 	what   string
 	before []string
 	after  []string
 }
 
-// posterAttempts lists the grabs to try, in order. The first is what nearly
-// every file takes; the rest each answer a failure this library produced:
+// colourRepair returns the options that make a clip with unusable colour tags
+// decodable, for the codec it is in.
+//
+// Such a clip — some WhatsApp re-encodes here — declares a reserved value for
+// its matrix coefficients, and ffmpeg refuses it where the decoded frames
+// enter the filter graph, before any filter runs. No -vf can reach that: not
+// scale's in_color_matrix, not setparams. What works is rewriting the value
+// on the way in, and where the value lives decides how:
+//
+//   - A bitstream filter on the input rewrites it in the stream's own headers
+//     and fixes both the file that carries the bad value in its bitstream and
+//     the file that carries it in the container. This is the one that fixes
+//     the clips in this library, and it needs the codec's own filter.
+//   - Overriding the decoder's colour properties (-colorspace and friends
+//     ahead of -i) fixes a container that lies while the bitstream is clean,
+//     and is all that is left for a codec with no metadata filter. On
+//     ffmpeg 7 it does nothing for a bad bitstream; on ffmpeg 9 the stream's
+//     own value still wins. It is the weaker of the two, and the fallback.
+//
+// The value written is 2, "unspecified": it leaves ffmpeg to pick its own
+// default for the frame rather than asserting a matrix the file never named.
+func colourRepair(codec string) (opts []string, how string) {
+	var bsf string
+	switch strings.ToLower(codec) {
+	case "h264", "avc1":
+		bsf = "h264_metadata"
+	case "hevc", "h265", "hvc1":
+		bsf = "hevc_metadata"
+	case "av1":
+		bsf = "av1_metadata"
+	}
+	if bsf != "" {
+		return []string{"-bsf:v", bsf + "=matrix_coefficients=2"}, "colour matrix rewritten"
+	}
+	return []string{
+		"-colorspace", "unknown",
+		"-color_primaries", "unknown",
+		"-color_trc", "unknown",
+	}, "colour tags overridden"
+}
+
+// posterAttempts lists the grabs to try, in order: three ways of reaching a
+// frame, each first as the file is and then with its colour tags repaired.
+//
+// The first is what every healthy clip takes. The rest each answer a failure
+// this library produced:
 //
 //   - A seek by index writes no frame at all when the index lies or is
 //     missing and the mark lands past the last frame ffmpeg can find. Seeking
 //     the decoded stream instead costs a second of decoding and finds it.
-//   - A file whose colour tags are a reserved value ("Invalid color space",
-//     written by some WhatsApp re-encodes) is rejected where the decoded
-//     frames enter the filter graph, before any filter runs — so no -vf can
-//     repair it and the values have to be overridden on the way in. They are
-//     overridden to unspecified rather than to bt709, which leaves ffmpeg to
-//     pick its own default for the frame size rather than asserting a matrix
-//     the file never named.
-//   - A clip with nothing a second in — shorter than its container claims,
-//     or truncated — still has a first frame.
-func posterAttempts(at float64) []posterAttempt {
+//   - A clip with nothing a second in — shorter than its container claims, or
+//     truncated — still has a first frame.
+//   - A clip whose colour tags are unusable gives up no frame at all until
+//     they are repaired (see colourRepair), whichever way it is seeked.
+//
+// A clip that is merely broken fails the first three in milliseconds, because
+// ffmpeg refuses them before it decodes anything.
+func posterAttempts(at float64, codec string) []posterAttempt {
 	ts := strconv.FormatFloat(at, 'f', 3, 64)
-	unspecifiedColour := []string{
-		"-colorspace", "unknown",
-		"-color_primaries", "unknown",
-		"-color_trc", "unknown",
-	}
-	return []posterAttempt{
+	repair, how := colourRepair(codec)
+
+	seeks := []struct {
+		what   string
+		before []string
+		after  []string
+	}{
 		{what: "index seek", before: []string{"-ss", ts}},
 		{what: "decoded seek", after: []string{"-ss", ts}},
-		{
-			what:   "index seek, colour tags overridden",
-			before: append(append([]string{}, unspecifiedColour...), "-ss", ts),
-		},
-		{
-			what:   "first frame, colour tags overridden",
-			before: unspecifiedColour,
-		},
+		{what: "first frame"},
 	}
+
+	attempts := make([]posterAttempt, 0, len(seeks)*2)
+	for _, pass := range [][]string{nil, repair} {
+		for _, s := range seeks {
+			what := s.what
+			if pass != nil {
+				what += ", " + how
+			}
+			attempts = append(attempts, posterAttempt{
+				what:   what,
+				before: append(append([]string{}, pass...), s.before...),
+				after:  s.after,
+			})
+		}
+	}
+	return attempts
 }
 
 // run performs one grab. Each attempt is bounded on its own, so a file that
