@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { formatCompactDate, formatDayLabel, formatTime } from '../lib/formatDate';
@@ -6,7 +6,7 @@ import { photoViewerAlt } from '../lib/photoName';
 import { VideoStage } from './VideoStage';
 import { viewerFallbackSrc } from '../lib/photoSrc';
 import { resolveViewerGesture } from '../lib/viewerGesture';
-import { rotatedFit, shouldRotatePhoto } from '../lib/viewerRotation';
+import { rotatedFit, screenTurnsPhotos, shouldRotatePhoto } from '../lib/viewerRotation';
 import type { Album, Photo } from '../models/photo';
 import {
   AlbumIcon,
@@ -69,6 +69,14 @@ export function PhotoViewer({
   const [drag, setDrag] = useState({ x: 0, y: 0 });
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
+  /**
+   * Whether this device turns a photo the screen is the wrong shape for.
+   *
+   * Measured once: a laptop does not become a phone while the viewer is open,
+   * and the answer is wanted for the photo, both its neighbours and the open
+   * animation on every render.
+   */
+  const screenTurns = useMemo(() => screenTurnsPhotos(), []);
   /**
    * An animation in flight after the finger lifts: `to` is where the layer is
    * heading, `commit` the step to take once it arrives, 0 for a snap back.
@@ -229,10 +237,11 @@ export function PhotoViewer({
     // translation points somewhere else entirely, so the morph is skipped and
     // the photo simply appears. Decided from the viewport rather than from
     // `stageBox`, which is a state value this effect would race.
-    const willRotate = shouldRotatePhoto(photos[index], {
-      w: window.innerWidth,
-      h: window.innerHeight,
-    });
+    const willRotate = shouldRotatePhoto(
+      photos[index],
+      { w: window.innerWidth, h: window.innerHeight },
+      screenTurns,
+    );
     if (!img || !card || reducedMotion || willRotate) {
       setMotion(reducedMotion ? 'reduced' : 'open');
       return;
@@ -317,12 +326,13 @@ export function PhotoViewer({
   const nextPhoto = index < photos.length - 1 ? photos[index + 1] : undefined;
 
   // A quarter turn for a photo the screen is the wrong shape for, so a
-  // landscape photo on an upright phone uses the long axis of the glass.
+  // landscape photo on an upright phone uses the long axis of the glass. Only
+  // a phone or a tablet: a laptop shows every photo the way up it was shot.
   const frame = {
     w: stageBox.w || window.innerWidth,
     h: stageBox.h || window.innerHeight,
   };
-  const rotated = shouldRotatePhoto(photo, frame);
+  const rotated = shouldRotatePhoto(photo, frame, screenTurns);
   const fit = rotated && stageBox.w && stageBox.h ? rotatedFit(stageBox) : null;
   // Only the turn: the drag lives on the layer above, which keeps it in screen
   // coordinates so a sideways swipe moves sideways whichever way the picture
@@ -332,7 +342,7 @@ export function PhotoViewer({
   /** A neighbour, drawn from the local thumb and one stage away. */
   const peek = (neighbour: Photo | undefined, side: 'prev' | 'next') => {
     if (!neighbour) return null;
-    const turn = shouldRotatePhoto(neighbour, frame);
+    const turn = shouldRotatePhoto(neighbour, frame, screenTurns);
     const box = turn && stageBox.w && stageBox.h ? rotatedFit(stageBox) : null;
     return (
       <div
