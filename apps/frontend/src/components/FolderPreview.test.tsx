@@ -23,6 +23,7 @@ function preview(partial: Partial<Preview> = {}): Preview {
     others: 0,
     folders: 0,
     truncated: false,
+    truncatedBy: '',
     tree: null,
     ...partial,
   };
@@ -121,6 +122,33 @@ describe('FolderPreview', () => {
     );
     expect(screen.getByText(/the real counts are higher/)).toBeTruthy();
     expect(screen.getByText('300 more folders')).toBeTruthy();
+  });
+
+  // Out of time and out of folders are not the same answer: the first means
+  // the numbers are low, the second means they are right.
+  it('says which bound stopped it, and that a trimmed tree keeps its counts', () => {
+    const { rerender } = render(
+      <FolderPreview
+        preview={preview({ photos: 5, folders: 1, truncated: true, truncatedBy: 'time' })}
+      />,
+    );
+    expect(screen.getByText(/ran out of time/)).toBeTruthy();
+    expect(screen.getByText(/the real counts are higher/)).toBeTruthy();
+
+    rerender(
+      <FolderPreview
+        preview={preview({ photos: 5, folders: 1, truncated: true, truncatedBy: 'files' })}
+      />,
+    );
+    expect(screen.getByText(/file limit/)).toBeTruthy();
+
+    rerender(
+      <FolderPreview
+        preview={preview({ photos: 5, folders: 1, truncated: true, truncatedBy: 'nodes' })}
+      />,
+    );
+    expect(screen.getByText(/Every photo was counted/)).toBeTruthy();
+    expect(screen.queryByText(/the real counts are higher/)).toBeNull();
   });
 
   it('says plainly when there is nothing to add', () => {

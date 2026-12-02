@@ -14,6 +14,20 @@ const OPEN_DEPTH = 2;
 const INDENT = 14;
 
 /**
+ * What stopping early means, per bound. Out of time or out of files and the
+ * counts are a floor; out of folders and the walk finished, so the counts are
+ * exact and only the tree is short — a different sentence, because telling a
+ * reader their counts are low when they are not sends them hunting for
+ * photos that are all there.
+ */
+const TRUNCATION = {
+  time: 'folders.previewTruncatedTime',
+  files: 'folders.previewTruncatedFiles',
+  nodes: 'folders.previewTruncatedNodes',
+  '': 'folders.previewTruncated',
+} as const;
+
+/**
  * The result of a dry run: the folder tree a scan would add, and how many
  * photos sit in each folder (ADR 0027).
  *
@@ -46,7 +60,9 @@ export function FolderPreview({ preview }: { preview: Preview }) {
         )}
       </dl>
 
-      {preview.truncated && <p className="text-xs text-ink">{t('folders.previewTruncated')}</p>}
+      {preview.truncated && (
+        <p className="text-xs text-ink">{t(TRUNCATION[preview.truncatedBy])}</p>
+      )}
       {preview.skipped > 0 && <p className="text-xs text-ink">{t('folders.previewSkippedNote')}</p>}
 
       {preview.photos === 0 && preview.skipped === 0 ? (

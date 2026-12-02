@@ -2,11 +2,13 @@ package sources
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // previewRegistry roots the registry at a real tree so a dry run has
@@ -231,5 +233,59 @@ func TestCapNodesTrimsBreadthFirstAndCountsWhatItDropped(t *testing.T) {
 	}
 	if capNodes(&PreviewTree{Name: "root"}, 4) {
 		t.Error("a tree within the cap should not be reported as trimmed")
+	}
+}
+
+// Which bound stopped the walk changes what the answer means — a floor, or a
+// complete count with a short tree — so the reason travels with it.
+func TestPreviewNamesTheBoundThatStoppedIt(t *testing.T) {
+	reg, root := previewRegistry(t, map[string]string{
+		"2019/a.jpg": "x",
+		"2020/b.jpg": "x",
+	})
+
+	// Out of time: the walk stops wherever it is and the counts are a floor.
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	p, err := reg.Preview(ctx, "", Input{Type: TypeLocal, Location: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Truncated || p.TruncatedBy != TruncatedByTime {
+		t.Errorf("Truncated = %v by %q, want true by %q", p.Truncated, p.TruncatedBy, TruncatedByTime)
+	}
+
+	// Nothing hit: no reason to report.
+	if p, err = reg.Preview(context.Background(), "", Input{Type: TypeLocal, Location: root}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Truncated || p.TruncatedBy != "" {
+		t.Errorf("Truncated = %v by %q, want false by \"\"", p.Truncated, p.TruncatedBy)
+	}
+}
+
+// A node bound says something different about the same counts than a time or
+// file bound does: the walk finished, so the counts are exact and only the
+// tree is short. The UI says so, which is only true if this holds.
+func TestPreviewNodeBoundLeavesTheCountsComplete(t *testing.T) {
+	tree := map[string]string{}
+	for i := 0; i < previewMaxNodes+50; i++ {
+		tree[fmt.Sprintf("f%04d/a.jpg", i)] = "x"
+	}
+	reg, root := previewRegistry(t, tree)
+
+	p, err := reg.Preview(context.Background(), "", Input{Type: TypeLocal, Location: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Truncated || p.TruncatedBy != TruncatedByNodes {
+		t.Errorf("Truncated = %v by %q, want true by %q", p.Truncated, p.TruncatedBy, TruncatedByNodes)
+	}
+	// Every photo was counted even though not every folder is shown.
+	if p.Photos != len(tree) {
+		t.Errorf("Photos = %d, want %d: a trimmed tree must not trim the counts", p.Photos, len(tree))
+	}
+	if p.Folders != len(tree) {
+		t.Errorf("Folders = %d, want %d", p.Folders, len(tree))
 	}
 }

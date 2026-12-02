@@ -17,21 +17,39 @@ import (
 // time and the size of the answer. All three bounds exist because the folder
 // an admin types is unverified: it may be the whole disk.
 const (
-	// previewTimeout bounds one dry run. A local walk of a 12k-photo library
-	// is well under a second; a WebDAV one is a PROPFIND per folder, which is
-	// where this matters. The partial tree is still returned, marked
-	// truncated, because half an answer beats an error.
+	// PreviewTimeout bounds one dry run. A local walk of a 12k-photo library
+	// is well under a second, but the folder an admin types is often a
+	// network share mounted into one — SMB or WebDAV, a round trip per
+	// folder — and minutes there is normal rather than a mistake. The
+	// partial tree is still returned, marked truncated, because half an
+	// answer beats an error.
 	//
-	// Under the server's own 30s request timeout, so the bound that fires is
-	// this one and the reader gets a truncated tree rather than a cut-off
-	// request.
-	previewTimeout = 20 * time.Second
+	// Longer than the server's own request timeout, so the dry run route is
+	// exempted from that one (cmd/server/main.go): this is the bound that
+	// fires, and the reader gets a truncated tree rather than a 504.
+	PreviewTimeout = 2 * time.Minute
 	// previewMaxFiles stops counting rather than letting a mistyped root walk
 	// a filesystem to the end.
 	previewMaxFiles = 200_000
 	// previewMaxNodes bounds the response. A photo library is tens to
 	// hundreds of folders; a thousand is already more tree than anyone reads.
 	previewMaxNodes = 1_000
+)
+
+// TruncatedBy names the bound that stopped a dry run. Which one it was
+// changes what the answer means, so it is reported rather than left to the
+// reader to guess: out of time or out of files and every count is a floor,
+// out of nodes and the counts are complete while the tree is trimmed.
+type TruncatedBy string
+
+const (
+	// TruncatedByTime is PreviewTimeout, the usual one on a network share.
+	TruncatedByTime TruncatedBy = "time"
+	// TruncatedByFiles is previewMaxFiles, a root wider than intended.
+	TruncatedByFiles TruncatedBy = "files"
+	// TruncatedByNodes is previewMaxNodes. The walk finished, so only the
+	// tree is short.
+	TruncatedByNodes TruncatedBy = "nodes"
 )
 
 // PreviewTree is one folder in the dry run's tree.
@@ -70,9 +88,11 @@ type Preview struct {
 	Others  int `json:"others"`
 	// Folders counts the folders that would contribute photos.
 	Folders int `json:"folders"`
-	// Truncated means a bound was hit and the counts are a floor.
-	Truncated bool         `json:"truncated"`
-	Tree      *PreviewTree `json:"tree,omitempty"`
+	// Truncated means a bound was hit; TruncatedBy says which, and so
+	// whether the counts are a floor or merely the tree is short.
+	Truncated   bool         `json:"truncated"`
+	TruncatedBy TruncatedBy  `json:"truncatedBy,omitempty"`
+	Tree        *PreviewTree `json:"tree,omitempty"`
 }
 
 // errPreviewFull stops a Walk that has counted enough.
@@ -111,7 +131,7 @@ func (r *Registry) Preview(ctx context.Context, id string, in Input) (Preview, e
 	}
 	defer closeStore(st)
 
-	ctx, cancel := context.WithTimeout(ctx, previewTimeout)
+	ctx, cancel := context.WithTimeout(ctx, PreviewTimeout)
 	defer cancel()
 
 	name := strings.TrimSpace(in.Name)
@@ -167,9 +187,11 @@ func walkPreview(ctx context.Context, st storage.Storage, loc, name string, matc
 	})
 	switch {
 	case err == nil:
-	case errors.Is(err, errPreviewFull), errors.Is(err, context.DeadlineExceeded):
-		// Both are "enough": keep what was counted and say so.
-		out.Truncated = true
+	case errors.Is(err, errPreviewFull):
+		// Both bounds below are "enough": keep what was counted and say so.
+		out.Truncated, out.TruncatedBy = true, TruncatedByFiles
+	case errors.Is(err, context.DeadlineExceeded):
+		out.Truncated, out.TruncatedBy = true, TruncatedByTime
 	default:
 		return Preview{}, invalidf("cannot read %s: %v", loc, err)
 	}
@@ -180,8 +202,10 @@ func walkPreview(ctx context.Context, st storage.Storage, loc, name string, matc
 	// count towards Others: they were found, they are simply not shown.
 	tally(root, &out)
 	prune(root)
-	if capNodes(root, previewMaxNodes) {
-		out.Truncated = true
+	// A walk that already hit a bound keeps that reason: it is the one that
+	// made the counts a floor, which matters more than a trimmed tree.
+	if capNodes(root, previewMaxNodes) && !out.Truncated {
+		out.Truncated, out.TruncatedBy = true, TruncatedByNodes
 	}
 	out.Tree = root
 	return out, nil

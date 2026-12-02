@@ -597,6 +597,15 @@ function SourceForm({
         </p>
       )}
 
+      {/* A dry run of a network folder is minutes, not the moment the button
+          implies, so the wait says what it is doing rather than leaving a
+          spinning button to look stuck (ADR 0027). */}
+      {previewing && (
+        <p className="text-xs text-ink" role="status">
+          {tr('folders.dryRunSlow')}
+        </p>
+      )}
+
       {preview && <FolderPreview preview={preview} />}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -615,7 +624,14 @@ function SourceForm({
           title={tr('folders.dryRunHint')}
           className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-cream px-4 text-sm font-medium text-plum disabled:opacity-40"
         >
-          <FoldersIcon className="h-4 w-4" />
+          {previewing ? (
+            <span
+              aria-hidden
+              className="index-spin h-4 w-4 rounded-full border-2 border-plum/20 border-t-plum"
+            />
+          ) : (
+            <FoldersIcon className="h-4 w-4" />
+          )}
           {previewing ? tr('folders.dryRunning') : tr('folders.dryRun')}
         </button>
         <button
