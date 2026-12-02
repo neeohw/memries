@@ -211,6 +211,7 @@ export const nl: Messages = {
     dryRun: 'Vooruitblik',
     dryRunning: 'Kijken…',
     dryRunHint: 'Tel eerst wat erin zit, voor je de map verbindt. Er wordt niets opgeslagen.',
+    dryRunSlow: 'Aan het tellen. Bij een netwerkmap kan dit een minuut of twee duren.',
     previewTitle: 'Wat een scan zou toevoegen',
     previewPhotosLabel: 'Foto’s',
     previewFoldersLabel: 'Mappen',
@@ -218,6 +219,12 @@ export const nl: Messages = {
     previewOthersLabel: 'Andere bestanden',
     previewEmpty: 'Geen foto’s in deze map.',
     previewTruncated: 'Gestopt voor het einde, dus de echte aantallen zijn hoger.',
+    previewTruncatedTime:
+      'De tijd was om voor het einde, dus de echte aantallen zijn hoger. Een map op een netwerkschijf is traag om te doorlopen.',
+    previewTruncatedFiles:
+      'De bestandsgrens is bereikt voor het einde, dus de echte aantallen zijn hoger. Deze map is misschien ruimer dan je bedoelde.',
+    previewTruncatedNodes:
+      'Elke foto is geteld; er zijn te veel mappen om ze allemaal te tekenen, dus de boom hieronder laat er enkele weg.',
     previewSkippedNote: 'Overgeslagen foto’s staan in mappen die je patronen weglaten.',
     previewExcludedBy: 'overgeslagen door {pattern}',
     previewDirect: {

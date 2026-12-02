@@ -133,7 +133,12 @@ func main() {
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(30 * time.Second))
+	// Every request is bounded at 30s, except a folder dry run. That one
+	// walks a filesystem an admin typed — minutes of round trips on a
+	// network share — and carries its own longer bound, answering with the
+	// partial tree it has when the bound fires (ADR 0027). Capping it here
+	// would replace that answer with a 504.
+	r.Use(exceptDryRun(middleware.Timeout(30 * time.Second)))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{cfg.Server.PublicURL, "http://localhost:5173"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
@@ -187,4 +192,20 @@ func loopbackOnly(addr string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// exceptDryRun applies mw to every request but a folder dry run, which bounds
+// itself (api.IsDryRun). The request context is otherwise untouched, so a dry
+// run is still cancelled when the admin navigates away mid-walk.
+func exceptDryRun(mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		bounded := mw(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if api.IsDryRun(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			bounded.ServeHTTP(w, r)
+		})
+	}
 }

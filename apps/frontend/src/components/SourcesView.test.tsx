@@ -22,6 +22,7 @@ const emptyPreview: FolderPreview = {
   others: 0,
   folders: 0,
   truncated: false,
+  truncatedBy: '',
   tree: null,
 };
 
@@ -150,6 +151,26 @@ describe('SourcesView', () => {
       expect.objectContaining({ location: '/data/photos' }),
     );
     expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
+  // A dry run of a network folder runs for minutes, so the wait has to look
+  // like work in progress rather than a button that did nothing.
+  it('says it is counting while a dry run is still running', async () => {
+    let finish = (_: FolderPreview) => {};
+    renderView({
+      sources: [],
+      onPreview: vi.fn(() => new Promise<FolderPreview>((resolve) => (finish = resolve))),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+
+    const busy = await screen.findByRole('status');
+    expect(busy).toHaveTextContent(/Counting/);
+    expect(screen.getByRole('button', { name: 'Looking…' })).toBeDisabled();
+
+    finish({ ...emptyPreview, photos: 3 });
+    await waitFor(() => expect(screen.queryByText(/Counting/)).toBeNull());
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
   });
 
   it('previews the folder being edited, so the stored password is reused', async () => {

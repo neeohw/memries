@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -42,6 +43,17 @@ func (a *API) adminRoutes(r chi.Router) {
 	// and one of a folder being edited needs it to recover a stored password.
 	r.Post("/sources/preview", a.previewSource)
 	r.Post("/sources/{id}/preview", a.previewSource)
+}
+
+// IsDryRun reports whether a request is a folder dry run, the one route that
+// outlives a normal request timeout. It walks a filesystem an admin typed,
+// which on a network share is minutes, and carries its own longer bound,
+// answering with a truncated tree when that one fires (ADR 0027). The server
+// exempts it from the request timeout on the strength of this, so the test is
+// matched against the paths registered above rather than against a route
+// pattern: it has to answer before chi has routed anything.
+func IsDryRun(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/preview")
 }
 
 func (a *API) requireAdmin(next http.Handler) http.Handler {

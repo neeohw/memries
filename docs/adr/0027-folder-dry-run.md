@@ -82,19 +82,61 @@ timeout below.
 
 The folder an admin types is unverified; it may be the whole disk.
 
-- **20s timeout**, under the server's own 30s request timeout, so the bound
-  that fires is this one and the answer is a truncated tree rather than a
-  cut-off request. A local walk of a 12k-photo library is well under a
-  second; WebDAV is where this matters.
+- **2 minute timeout.** A local walk of a 12k-photo library is well under a
+  second, but the folder an admin types is routinely a network share — SMB
+  mounted under a server root, or WebDAV — where a round trip per folder puts
+  a real library in the minutes. A bound tight enough to be a safety net for
+  a mistyped root was cutting off correct answers for the ordinary case.
 - **200,000 files** counted, which stops a mistyped root walking a filesystem
   to the end.
 - **1,000 nodes** returned. The tree is trimmed breadth-first, so what
   survives is the top — the part that gets read — and each parent says how
   many children were dropped.
 
-Hitting any of them marks the result truncated and the counts are presented as
-a floor. Half an answer beats an error: the reader usually learns what they
-needed from the first level anyway.
+Hitting any of them marks the result truncated. Half an answer beats an error:
+the reader usually learns what they needed from the first level anyway.
+
+### The result names the bound it hit
+
+`TruncatedBy` is `time`, `files` or `nodes`, and the three do not mean the
+same thing. Time and files stop the walk, so every count is a floor. The node
+bound trims the tree *after* the walk and the tally, so the counts are exact
+and only the drawing is short — and a notice telling that reader their numbers
+are low sends them hunting for photos that are all there. One generic
+"stopped before the end" could not say which case the reader was in, so each
+gets its own sentence.
+
+Both walk bounds set the reason, the node bound only when neither did: a
+truncated walk is the more important fact about the same counts.
+
+### The dry run is exempt from the server's request timeout
+
+Every request is capped at 30s in `cmd/server/main.go`. The dry run now
+outlives that, and a nested `context.WithTimeout` cannot extend a deadline it
+inherits, so the middleware is wrapped to skip this one route
+(`exceptDryRun`, on `api.IsDryRun`). The request context is otherwise
+untouched, so a walk is still cancelled when the admin navigates away.
+
+The test is a path suffix rather than a chi route pattern because a global
+middleware runs before anything is routed. It is covered by a table test over
+both registered preview paths and the neighbouring source routes, which is
+what keeps a new `/preview` route from inheriting the exemption unnoticed.
+
+A minutes-long synchronous request is the cost of this. The alternative — a
+job started by the POST and polled for progress, as scanning does
+([0023](0023-scan-progress.md)) — is the right shape if the wait grows past
+what a spinner can carry, but it is a second surface for a button that
+answers one question, and the dry run already returns a usable partial answer
+at its own bound.
+
+### The wait says what it is doing
+
+A two-minute button needs more than a label. The dry run button swaps its
+folder icon for a spinner and a line appears beside it — *Counting. A network
+folder can take a minute or two.* — in a `role="status"`, so the wait is
+announced rather than looking like a press that did nothing. It reuses
+`index-spin`, which is already in the reduced-motion block, so the ring is
+static for a reader who asked for that.
 
 ## Consequences
 
@@ -118,7 +160,17 @@ needed from the first level anyway.
 `internal/sources/preview_test.go` walks a real tree: counts per folder,
 ancestors kept and photo-less folders dropped, the exclude pattern named on
 the folder it skips and inherited by its children, a blank password on an edit
-falling back to the stored one, and `capNodes` trimming breadth-first. The API
-test asserts the dry run queues **no** index run, which is the property that
-makes it safe to press. `FolderPreview.test.tsx` covers the tree, the counts,
-expanding and collapsing, the exclude label and the truncation notice.
+falling back to the stored one, and `capNodes` trimming breadth-first. It also
+walks with an expired deadline to assert the reason is `time`, and builds a
+tree past the node bound to assert the reason is `nodes` **and** that the
+photo and folder counts are still exact — the claim the notice makes.
+
+`internal/api/sources_test.go` asserts the dry run queues **no** index run,
+which is the property that makes it safe to press, and tables `IsDryRun` over
+both preview paths and the source routes next to them.
+
+`FolderPreview.test.tsx` covers the tree, the counts, expanding and
+collapsing, the exclude label, and each truncation notice including that the
+node one does not claim the counts are low. `SourcesView.test.tsx` holds a dry
+run unresolved to assert the counting notice and the disabled button, and that
+both clear when it answers.

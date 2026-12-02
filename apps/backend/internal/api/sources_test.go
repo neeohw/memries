@@ -221,3 +221,25 @@ func TestListSourcesAnswersWithAnEmptyRootsList(t *testing.T) {
 		t.Errorf("body = %s", w.Body.String())
 	}
 }
+
+// The dry run outlives a normal request timeout, and the server exempts it on
+// the strength of IsDryRun. Both registered paths have to be recognised, and
+// nothing else may be.
+func TestIsDryRunCoversBothPreviewRoutesAndNothingElse(t *testing.T) {
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodPost, "/api/admin/sources/preview", true},
+		{http.MethodPost, "/api/admin/sources/7/preview", true},
+		{http.MethodGet, "/api/admin/sources/preview", false},
+		{http.MethodPost, "/api/admin/sources", false},
+		{http.MethodPost, "/api/admin/sources/7/scan", false},
+		{http.MethodPost, "/api/photos", false},
+	}
+	for _, c := range cases {
+		if got := IsDryRun(httptest.NewRequest(c.method, c.path, nil)); got != c.want {
+			t.Errorf("IsDryRun(%s %s) = %v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+}

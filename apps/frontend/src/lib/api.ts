@@ -135,8 +135,12 @@ export type ApiFolderPreview = {
   others?: number;
   folders?: number;
   truncated?: boolean;
+  truncatedBy?: string;
   tree?: ApiPreviewNode | null;
 };
+
+/** The bounds a dry run reports hitting; anything else reads as unknown. */
+const TRUNCATIONS = ['time', 'files', 'nodes'] as const;
 
 function mapPreviewNode(raw: ApiPreviewNode): FolderPreviewNode {
   return {
@@ -159,6 +163,7 @@ export function mapFolderPreview(raw: ApiFolderPreview): FolderPreview {
     others: raw.others ?? 0,
     folders: raw.folders ?? 0,
     truncated: raw.truncated === true,
+    truncatedBy: TRUNCATIONS.find((bound) => bound === raw.truncatedBy) ?? '',
     tree: raw.tree ? mapPreviewNode(raw.tree) : null,
   };
 }

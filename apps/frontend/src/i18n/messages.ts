@@ -220,6 +220,7 @@ export const en = {
     dryRun: 'Preview',
     dryRunning: 'Looking…',
     dryRunHint: 'Count what is in there before connecting it. Nothing is saved.',
+    dryRunSlow: 'Counting. A network folder can take a minute or two.',
     previewTitle: 'What a scan would add',
     previewPhotosLabel: 'Photos',
     previewFoldersLabel: 'Folders',
@@ -227,6 +228,12 @@ export const en = {
     previewOthersLabel: 'Other files',
     previewEmpty: 'No photos in this folder.',
     previewTruncated: 'Stopped before the end, so the real counts are higher.',
+    previewTruncatedTime:
+      'It ran out of time before the end, so the real counts are higher. A folder on a network share is slow to walk.',
+    previewTruncatedFiles:
+      'It reached its file limit before the end, so the real counts are higher. This folder may be wider than you meant.',
+    previewTruncatedNodes:
+      'Every photo was counted; there are too many folders to draw them all, so the tree below leaves some out.',
     previewSkippedNote: 'Skipped photos sit in folders your patterns leave out.',
     previewExcludedBy: 'skipped by {pattern}',
     previewDirect: {

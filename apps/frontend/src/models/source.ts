@@ -46,8 +46,14 @@ export interface FolderPreview {
   skipped: number;
   others: number;
   folders: number;
-  /** A limit was reached, so every count is a floor. */
+  /** A bound was reached. */
   truncated: boolean;
+  /**
+   * Which bound: 'time' or 'files' make every count a floor, 'nodes' leaves
+   * the counts exact and only the tree short. Empty when nothing was hit, or
+   * when the server named a bound this client does not know.
+   */
+  truncatedBy: 'time' | 'files' | 'nodes' | '';
   tree: FolderPreviewNode | null;
 }
 
