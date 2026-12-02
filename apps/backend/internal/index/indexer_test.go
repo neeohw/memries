@@ -372,3 +372,168 @@ func TestForceReindexesEvenWhenNothingChanged(t *testing.T) {
 		t.Errorf("forced run skipped %d, want 0", forced.Skipped)
 	}
 }
+
+// A Source added above one already connected sees the same files through a
+// second key: the catalog keys a photo as `<source id>/<path inside it>`, so
+// `/data/photos` and `/data/photos/2019` reach one file under two names.
+//
+// Identity is the content hash, not the path (ADR 0005), so the photo is
+// adopted rather than added again — and the parent takes the Original, which
+// is what keeps the photo in the library once the child is disconnected.
+func TestParentSourceAdoptsAPhotoInsteadOfIndexingItTwice(t *testing.T) {
+	root, idx, repo := overlappingSources(t)
+
+	// The child alone first: the state before the parent folder is added.
+	if _, err := idx.Run(context.Background(), Options{Prefixes: []string{"child"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.byKey) != 1 {
+		t.Fatalf("photos after the child source = %d, want 1", len(repo.byKey))
+	}
+	var id string
+	for _, p := range repo.byKey {
+		id = p.Key
+		if p.Storage.Path != "child/a.jpg" {
+			t.Fatalf("Original = %q, want child/a.jpg", p.Storage.Path)
+		}
+	}
+
+	// Now the parent is connected too and both are walked.
+	res, err := idx.Run(context.Background(), Options{Prefixes: []string{"child", "parent"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.byKey) != 1 {
+		t.Fatalf("photos after the parent source = %d, want 1: the same bytes are one photo, whichever Source reaches them", len(repo.byKey))
+	}
+	if res.Indexed != 0 {
+		t.Errorf("Indexed = %d, want 0: nothing here is new to the catalog", res.Indexed)
+	}
+	p := repo.byKey[id]
+	if p == nil {
+		t.Fatalf("the photo lost its identity; keys = %v", keysOf(repo))
+	}
+	if p.Storage.Path != "parent/2019/a.jpg" {
+		t.Errorf("Original = %q, want parent/2019/a.jpg: the outer Source holds it", p.Storage.Path)
+	}
+	if p.DeletedAt != nil {
+		t.Error("the photo was pruned while both Sources could still see it")
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p.Storage.Path))); err != nil {
+		t.Errorf("Original %q does not resolve: %v", p.Storage.Path, err)
+	}
+}
+
+// And it stays there. Two overlapping Sources used to hand the row back and
+// forth, rewriting it on every scan, because nothing decided between them.
+func TestOverlappingSourcesSettleOnTheOuterOriginal(t *testing.T) {
+	_, idx, repo := overlappingSources(t)
+	opts := Options{Prefixes: []string{"child", "parent"}}
+
+	for run := 0; run < 4; run++ {
+		if _, err := idx.Run(context.Background(), opts); err != nil {
+			t.Fatal(err)
+		}
+		if len(repo.byKey) != 1 {
+			t.Fatalf("run %d: photos = %d, want 1", run, len(repo.byKey))
+		}
+		for _, p := range repo.byKey {
+			if p.Storage.Path != "parent/2019/a.jpg" {
+				t.Fatalf("run %d: Original = %q, want parent/2019/a.jpg", run, p.Storage.Path)
+			}
+		}
+	}
+
+	// Walking them the other way round is the same answer: the rule is the
+	// Sources' shape, not the order a run happens to reach them in.
+	if _, err := idx.Run(context.Background(), Options{Prefixes: []string{"parent", "child"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range repo.byKey {
+		if p.Storage.Path != "parent/2019/a.jpg" {
+			t.Errorf("walked parent first: Original = %q, want parent/2019/a.jpg", p.Storage.Path)
+		}
+	}
+}
+
+// Disconnecting the Source that holds the Original must not take the photo
+// with it: the remaining Source adopts it instead of the prune pass deleting
+// a photo that is still there.
+func TestTheRemainingSourceAdoptsAPhotoWhenTheOwnerIsDisconnected(t *testing.T) {
+	_, idx, repo := overlappingSources(t)
+	if _, err := idx.Run(context.Background(), Options{Prefixes: []string{"child", "parent"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range repo.byKey {
+		if p.Storage.Path != "parent/2019/a.jpg" {
+			t.Fatalf("Original = %q, want the parent to hold it first", p.Storage.Path)
+		}
+	}
+
+	// The parent is disconnected, so only the child is walked.
+	if _, err := idx.Run(context.Background(), Options{Prefixes: []string{"child"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.byKey) != 1 {
+		t.Fatalf("photos = %d, want 1", len(repo.byKey))
+	}
+	for _, p := range repo.byKey {
+		if p.Storage.Path != "child/a.jpg" {
+			t.Errorf("Original = %q, want child/a.jpg: the child still holds this photo", p.Storage.Path)
+		}
+		if p.DeletedAt != nil {
+			t.Error("the photo was deleted although the child Source still holds it")
+		}
+	}
+}
+
+// An unreachable Source is not an absent one. A sleeping NAS must not hand
+// its photos to whatever else can see them, or waking it up would move them
+// all back again.
+func TestAnUnreachableOwnerKeepsItsOriginal(t *testing.T) {
+	_, idx, repo := overlappingSources(t)
+	opts := Options{Prefixes: []string{"child", "parent"}}
+	if _, err := idx.Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+
+	idx.Store = failingPrefix{Storage: idx.Store, down: "parent"}
+	if _, err := idx.Run(context.Background(), opts); err != nil {
+		t.Fatalf("one reachable source should not fail the run: %v", err)
+	}
+	for _, p := range repo.byKey {
+		if p.Storage.Path != "parent/2019/a.jpg" {
+			t.Errorf("Original = %q, want parent/2019/a.jpg kept while its Source is only unreachable", p.Storage.Path)
+		}
+		if p.DeletedAt != nil {
+			t.Error("pruned while its Source was unreachable")
+		}
+	}
+}
+
+// overlappingSources is one photo on disk that two Sources both see: a child
+// Source holding it directly and a parent Source holding the folder it is in.
+func overlappingSources(t *testing.T) (string, *Indexer, *memPhotos) {
+	t.Helper()
+	root := t.TempDir()
+	child := filepath.Join(root, "child", "a.jpg")
+	writeJPEG(t, child, 10, 200, 10)
+	parent := filepath.Join(root, "parent", "2019", "a.jpg")
+	if err := os.MkdirAll(filepath.Dir(parent), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A hard link, so both names are the same inode and the same bytes.
+	if err := os.Link(child, parent); err != nil {
+		t.Fatal(err)
+	}
+	repo := &memPhotos{}
+	return root, newTestIndexer(t, root, repo), repo
+}
+
+func keysOf(repo *memPhotos) []string {
+	out := make([]string, 0, len(repo.byKey))
+	for k := range repo.byKey {
+		out = append(out, k)
+	}
+	return out
+}

@@ -51,6 +51,32 @@ type Indexer struct {
 	Failures FailureLog
 	Thumb    *thumb.Generator
 	Log      *slog.Logger
+
+	// content serialises the catalog decision for one photo. Overlapping
+	// Sources hand the same bytes to two workers at once, and both would
+	// otherwise find no row and each create one — same hash, so same row,
+	// written twice with whichever Original finished last.
+	content [contentShards]sync.Mutex
+}
+
+// contentShards is a fixed number of locks rather than one per hash: a run
+// over a large library would otherwise keep a mutex for every photo in it,
+// and two unrelated photos waiting on each other costs nothing worth saving.
+const contentShards = 64
+
+// lockContent takes the lock for a content hash and returns its release.
+func (i *Indexer) lockContent(hash string) func() {
+	m := &i.content[contentShard(hash)]
+	m.Lock()
+	return m.Unlock
+}
+
+func contentShard(hash string) int {
+	h := 0
+	for n := 0; n < len(hash) && n < 8; n++ {
+		h = h*31 + int(hash[n])
+	}
+	return h & (contentShards - 1)
 }
 
 // noteFailure records one unreadable file or folder, up to a cap.
@@ -151,6 +177,8 @@ func (i *Indexer) Run(ctx context.Context, opts Options) (Result, error) {
 		return res, errors.Join(walkErrs...)
 	}
 
+	pa := pass{force: opts.Force, seen: seen, unreadable: unreadable}
+
 	jobs := make(chan storage.ObjectInfo, opts.Concurrency*2)
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
@@ -167,7 +195,7 @@ func (i *Indexer) Run(ctx context.Context, opts Options) (Result, error) {
 	for w := 0; w < opts.Concurrency; w++ {
 		g.Go(func() error {
 			for o := range jobs {
-				skipped, err := i.indexOne(gctx, o, opts.Force)
+				skipped, err := i.indexOne(gctx, o, pa)
 				mu.Lock()
 				res.Processed++
 				if err != nil {
@@ -198,14 +226,35 @@ func (i *Indexer) Run(ctx context.Context, opts Options) (Result, error) {
 	return res, nil
 }
 
-func (i *Indexer) indexOne(ctx context.Context, info storage.ObjectInfo, force bool) (bool, error) {
+// pass is what one run knows that a single file's decisions depend on.
+//
+// seen and unreadable are complete before the first worker starts — the walk
+// of every prefix finishes first — so they are read-only here and shared
+// without a lock.
+type pass struct {
+	force bool
+	// seen is every media key this run's walk found.
+	seen map[string]bool
+	// unreadable are the prefixes whose walk failed. Nothing under them is
+	// known to be absent, only unknown: a sleeping NAS, a bad password.
+	unreadable []string
+}
+
+// reachable reports whether the library still holds path. Answered from the
+// walk rather than with a Stat, because the question is asked about a path
+// this run has already been past and a Stat on a network Source is not free.
+func (p pass) reachable(path string) bool {
+	return p.seen[path] || underAny(path, p.unreadable)
+}
+
+func (i *Indexer) indexOne(ctx context.Context, info storage.ObjectInfo, pa pass) (bool, error) {
 	key := info.Key
 	byPath, err := lookupPhoto(i.DB.GetPhotoByPath(ctx, key))
 	if err != nil {
 		return false, err
 	}
 	// Remote Sources make every byte expensive: trust size + mtime like rsync.
-	if !force && byPath != nil && byPath.DeletedAt == nil && unchangedOnDisk(byPath, info) &&
+	if !pa.force && byPath != nil && byPath.DeletedAt == nil && unchangedOnDisk(byPath, info) &&
 		i.Thumb.HasAll(expectedThumbs(key, byPath.Thumbs)...) {
 		return true, nil
 	}
@@ -214,7 +263,7 @@ func (i *Indexer) indexOne(ctx context.Context, info storage.ObjectInfo, force b
 	if err != nil {
 		return false, err
 	}
-	return i.record(ctx, info, force, byPath, facts)
+	return i.record(ctx, info, pa, byPath, facts)
 }
 
 // facts is what one file says about itself, before the catalog has a say.
@@ -352,8 +401,12 @@ func (i *Indexer) hashStream(ctx context.Context, key string) (string, int64, er
 }
 
 // record resolves identity against the catalog and writes the row.
-func (i *Indexer) record(ctx context.Context, info storage.ObjectInfo, force bool, byPath *db.Photo, f facts) (bool, error) {
+func (i *Indexer) record(ctx context.Context, info storage.ObjectInfo, pa pass, byPath *db.Photo, f facts) (bool, error) {
 	key := info.Key
+	// Held for the whole of resolve-and-write: two Sources holding the same
+	// bytes must not each decide this photo is new to the catalog.
+	defer i.lockContent(f.hash)()
+
 	byHash, err := lookupPhoto(i.DB.GetPhotoByHash(ctx, f.hash))
 	if err != nil {
 		return false, err
@@ -368,8 +421,19 @@ func (i *Indexer) record(ctx context.Context, info storage.ObjectInfo, force boo
 	}
 	ptr := i.storagePtr(info)
 
-	if !force && existing != nil && existing.Hash == f.hash && i.Thumb.HasAll(expectedThumbs(key, existing.Thumbs)...) {
+	// Whether this key gets to be the photo's Original, or is the same photo
+	// reached a second time through an overlapping Source.
+	owns := existing == nil || ownsOriginal(key, existing.Storage.Path, pa.reachable)
+
+	if !pa.force && existing != nil && existing.Hash == f.hash && i.Thumb.HasAll(expectedThumbs(key, existing.Thumbs)...) {
 		changed := CaptureChanged(*existing, f.capture)
+		// The same bytes under another Source's key: the same bytes also
+		// carry the same capture time, so there is nothing to write and the
+		// row keeps the Original it has.
+		if !owns {
+			i.Log.Info("skip overlapping source", "key", key, "original", existing.Storage.Path)
+			return true, nil
+		}
 		if action == IdentityRelocate {
 			if err := i.touchRelocatedPath(ctx, existing, key, f.hash); err != nil {
 				return false, err
@@ -420,6 +484,12 @@ func (i *Indexer) record(ctx context.Context, info storage.ObjectInfo, force boo
 	if existing != nil {
 		p.ImportedAt = existing.ImportedAt
 		p.Favorite = existing.Favorite
+		// Re-read because its thumbs were missing, or because the admin
+		// forced it — either way an overlapping Source does not get to take
+		// the Original with it.
+		if !owns {
+			p.Storage = existing.Storage
+		}
 	}
 	applyCapture(p, f.capture)
 	if existing != nil {
