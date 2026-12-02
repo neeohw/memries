@@ -2,9 +2,11 @@ package video
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -198,5 +200,79 @@ func TestPosterReportsAFileItCannotRead(t *testing.T) {
 	needFFmpeg(t)
 	if _, err := Poster(context.Background(), filepath.Join(t.TempDir(), "absent.mp4"), 0); err == nil {
 		t.Error("want an error")
+	}
+}
+
+// A file whose colour tags are a reserved value is refused where its frames
+// enter the filter graph, so the poster has to be grabbed with those tags
+// overridden. Some WhatsApp re-encodes in this library are such files.
+func TestPosterSurvivesAnInvalidColourSpace(t *testing.T) {
+	needFFmpeg(t)
+	// Written by remuxing rather than re-encoding: an encode of invalid
+	// colour goes through the same scaler that refuses to read it.
+	bad := filepath.Join(t.TempDir(), "reserved.mp4")
+	cmd := exec.Command("ffmpeg", "-v", "error", "-i", sample(t), "-c", "copy",
+		"-colorspace", "3", "-color_primaries", "3", "-color_trc", "3", bad)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("make sample: %v: %s", err, b)
+	}
+	jpg, err := Poster(context.Background(), bad, 2000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jpg) < 3 || jpg[0] != 0xFF || jpg[1] != 0xD8 {
+		t.Errorf("not a JPEG: % x", jpg[:min(8, len(jpg))])
+	}
+}
+
+// A clip that says nothing about its length and holds nothing a second in
+// falls back to its first frame. Seeking past the end is the case where
+// ffmpeg reports success and writes no bytes at all.
+func TestPosterFallsBackWhenNothingIsAtTheSeekPoint(t *testing.T) {
+	needFFmpeg(t)
+	short := filepath.Join(t.TempDir(), "short.mp4")
+	cmd := exec.Command("ffmpeg", "-v", "error",
+		"-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=0.4",
+		"-pix_fmt", "yuv420p", short)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("make sample: %v: %s", err, b)
+	}
+	// 0 is what Probe reports for a container that does not say.
+	jpg, err := Poster(context.Background(), short, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jpg) == 0 {
+		t.Error("no frame")
+	}
+}
+
+// Every attempt failing has to name what was tried, not only the last word
+// ffmpeg said, so a report from the box points at the file's actual problem.
+func TestPosterReportsEveryAttemptItTried(t *testing.T) {
+	needFFmpeg(t)
+	bad := filepath.Join(t.TempDir(), "notavideo.mp4")
+	if err := os.WriteFile(bad, []byte("this is not a video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Poster(context.Background(), bad, 0)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, want := range []string{"index seek", "decoded seek", "first frame"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %q: %v", want, err)
+		}
+	}
+}
+
+// A cancelled scan must stop the ladder rather than spend an attempt, and a
+// timeout per attempt on a file it cannot read.
+func TestPosterStopsWhenTheScanIsCancelled(t *testing.T) {
+	needFFmpeg(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Poster(ctx, sample(t), 2000); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }
