@@ -3,6 +3,7 @@ import { AlbumPage } from './components/AlbumPage';
 import { AccountView } from './components/AccountView';
 import { AlbumsView } from './components/AlbumsView';
 import { AppShell } from './components/AppShell';
+import { UploadProvider } from './hooks/useUploads';
 import { FavoritesView } from './components/FavoritesView';
 import { IndexingScreen } from './components/IndexingScreen';
 import { PhotoActionsMenu } from './components/PhotoActionsMenu';
@@ -283,7 +284,7 @@ function Library() {
   const showGallery = !indexVisible || canLeaveIndex;
 
   return (
-    <>
+    <UploadProvider>
       {showGallery && (
         <AppShell tab={tab} onTabChange={changeTab} admin={admin}>
           {showQueryError && (
@@ -435,6 +436,6 @@ function Library() {
         </AppShell>
       )}
       {indexVisible && <IndexingScreen leaving={canLeaveIndex} onExited={hideIndex} />}
-    </>
+    </UploadProvider>
   );
 }

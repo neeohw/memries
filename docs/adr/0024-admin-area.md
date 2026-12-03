@@ -16,7 +16,8 @@ the bar mean different things to different people.
 ## Decision
 
 Administration sits behind the gear. The nav bar holds the three browsing
-tabs for everyone, admin or not.
+tabs for everyone, admin or not. Upload, which every reader may do, is a
+button beside the theme toggle, not a tab ([0033](0033-photo-upload.md)).
 
 There is one admin page, **Folders**, so the gear opens it directly. The
 section strip this ADR introduced is gone with the page it was there to reach:

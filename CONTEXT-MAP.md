@@ -16,7 +16,7 @@ Stay in this repository. Do not read or edit parent directories.
 | [0011](docs/adr/0011-turborepo-pnpm-workspace.md) | pnpm + Turbo workspace under `apps/`; prune + fill-extras in Docker; quality shelf paths retargeted |
 | [0012](docs/adr/0012-e2e-one-suite-two-profiles.md) | One `memries-e2e` stack; `/e2e-docker` plans and records id `memries`; headless and serial in both profiles; stack up registers the fixture Folder |
 | [0013](docs/adr/0013-admin-managed-sources.md) | Admin-managed Sources (local path or WebDAV); keys `<source id>/<path>`; the viewer names the Folder and the path inside it on hover; thumbs stay on local disk |
-| [0014](docs/adr/0014-pluggable-sql-store.md) | Relational catalog over `database/sql`: SQLite default, PostgreSQL optional; pure-Go drivers keep `CGO_ENABLED=0` |
+| [0014](docs/adr/0014-pluggable-sql-store.md) | Relational catalog over `database/sql`: SQLite default, PostgreSQL optional; pure-Go drivers keep `CGO_ENABLED=0`; migrations append-only, a catalog upgrades in place |
 | [0015](docs/adr/0015-build-tagged-thumbnail-backend.md) | Thumbnail backend chosen by build tag: pure Go default, `-tags vips` (3.3x) for the device; chained ladder; atomic writes |
 | [0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md) | Memries authenticates nobody. `auth.mode` is required with no default: `proxy` asserts the email in a header, `none` makes everyone one admin. `admins.emails` is the only authorization left, and `none` ignores it |
 | [0017](docs/adr/0017-date-scrubber.md) | Right-edge date scrubber over the full month histogram from `/api/timeline`; jumps page backwards; photo page size 50 → 500 |
@@ -33,14 +33,15 @@ Stay in this repository. Do not read or edit parent directories.
 | [0030](docs/adr/0030-debian-package.md) | A .deb installs the API as a systemd service on 127.0.0.1 plus the built SPA; nginx or Apache serves it and proxies `/api` and `/auth` from the same origin |
 | [0019](docs/adr/0019-pointer-driven-timeline-zoom.md) | Granularity is a 3-step zoom ladder (year/month/week, no day); Ctrl+wheel and pinch, − level + control replaces the radiogroup, period headings drill in, level kept in `sessionStorage` |
 | [0031](docs/adr/0031-year-view-is-a-summary.md) | Year view reads `/api/photos/summary` — a few photos per month per year plus each year's real count — not the feed; the gap is named under each strip, and drilling out scopes `/api/photos` with `to` set to the year after what was clicked and pages down to it. Opening a photo there also zooms the list behind the viewer to its week |
-| [0033](docs/adr/0033-photo-upload.md) | **Proposed, not built.** Reader-facing photo upload into a writable local Folder, indexed per file; names the gaps in the request and the five open questions |
+| [0033](docs/adr/0033-photo-upload.md) | Reader upload (`PUT /api/upload`) into the one local Folder flagged `accept_uploads`, under `upload/YYYY/MM/DD/` by capture day; indexed per file by `memries-indexer --file`; per-reader *Last upload* Album; uploader not recorded; allowed under `auth.mode: none` |
 
 ## Contexts
 
 | Context | Path | Start here |
 |---------|------|------------|
 | Photo library / API | [apps/backend/](apps/backend/), [CONTEXT.md](CONTEXT.md) | [cmd/server/main.go](apps/backend/cmd/server/main.go), [internal/api/api.go](apps/backend/internal/api/api.go), [internal/db/store.go](apps/backend/internal/db/store.go), [internal/db/models.go](apps/backend/internal/db/models.go) |
-| Indexer | [apps/backend/cmd/indexer](apps/backend/cmd/indexer/main.go), [internal/index](apps/backend/internal/index/indexer.go) | HTTP job or CLI walks each of the Owner's Sources → identity → EXIF → thumbs → upsert ([0013](docs/adr/0013-admin-managed-sources.md)) ([0004](docs/adr/0004-cursor-paginated-photos.md)) |
+| Indexer | [apps/backend/cmd/indexer](apps/backend/cmd/indexer/main.go), [internal/index](apps/backend/internal/index/indexer.go) | HTTP job or CLI walks each of the Owner's Sources → identity → EXIF → thumbs → upsert ([0013](docs/adr/0013-admin-managed-sources.md)) ([0004](docs/adr/0004-cursor-paginated-photos.md)); `--file` indexes given keys only, for uploads |
+| Upload | [internal/upload](apps/backend/internal/upload/upload.go), [api/upload.go](apps/backend/internal/api/upload.go), [useUploads](apps/frontend/src/hooks/useUploads.tsx) | Stream to `upload/.incoming`, check bytes and hash, file under `upload/YYYY/MM/DD/`, index via the child, add to *Last upload* ([0033](docs/adr/0033-photo-upload.md)) |
 | Timeline UI | [apps/frontend/src](apps/frontend/src) | [App.tsx](apps/frontend/src/App.tsx) → [Timeline.tsx](apps/frontend/src/components/Timeline.tsx) → [groupPhotos.ts](apps/frontend/src/lib/groupPhotos.ts); catalog in [lib/api.ts](apps/frontend/src/lib/api.ts) |
 | Local ops | [docker-compose.yml](docker-compose.yml), [deploy/](deploy/), [Makefile](Makefile) | Caddy routes `/api` and `/auth`; catalog reset `make db-clear` ([0014](docs/adr/0014-pluggable-sql-store.md)); images [Dockerfile.frontend](Dockerfile.frontend) / [Dockerfile.backend](Dockerfile.backend) |
 | Isolated Playwright BDD | [apps/e2e/](apps/e2e/) | One suite on `memries-e2e` / 18080 ([0012](docs/adr/0012-e2e-one-suite-two-profiles.md)); skill [`.cursor/skills/e2e-docker/`](.cursor/skills/e2e-docker/) |
@@ -127,7 +128,7 @@ Timestamps are unix microseconds in `BIGINT`; `taken_at_local` stays TEXT becaus
 
 Indexes: `(taken_at DESC, key DESC)` (the cursor's index scan), unique `hash` (one copy of a file in the library), `storage_path`, `taken_at_local`, `favorites(user_key)`, `albums(owner_id)`, unique `email`.
 
-Migrations are embedded `.sql` under [internal/db/migrations](apps/backend/internal/db/migrations/), applied in order and tracked in `schema_migrations`. **Pre-release, the schema is edited in place**: a changed schema means deleting the catalog and reindexing ([0020](docs/adr/0020-server-wide-library.md)).
+Migrations are embedded `.sql` under [internal/db/migrations](apps/backend/internal/db/migrations/), applied in order and tracked in `schema_migrations`. **Append-only**: a shipped file is never edited (a test pins each one's sha256); a schema change is a new numbered file, and an existing catalog upgrades on start. A catalog from a newer build is refused ([0014](docs/adr/0014-pluggable-sql-store.md)).
 
 ## Known constraints (do not “fix” unless asked)
 

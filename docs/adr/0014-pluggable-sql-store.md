@@ -47,13 +47,39 @@ concrete store, so the storage decision stays inside one package.
 
 ## Migrations
 
-Embedded `.sql` applied in order inside a transaction, tracked in
-`schema_migrations`. Hand-rolled, no migration library: a dependency tree is
-the thing this ADR exists to reduce.
+Embedded `.sql` applied in order, each file in its own transaction with its
+row in `schema_migrations`. Hand-rolled, no migration library: a dependency
+tree is the thing this ADR exists to reduce.
 
-While the product is pre-release the schema is edited in place rather than
-migrated, and a changed schema means deleting the catalog and reindexing
-([0020](0020-server-wide-library.md)).
+**Migrations are append-only.** A file that has shipped is never edited: a
+catalog that applied it will not apply it again, so an edit reaches only fresh
+catalogs and leaves the two schemas silently different. A schema change is a
+new file, `<next number>_<what>.sql`, and an existing catalog upgrades on the
+next start — favorites, Albums and Folders kept, nothing reindexed.
+
+- `TestShippedMigrationsAreNeverEdited` pins each file's sha256. A new file
+  fails it until its hash is added, which is the moment it counts as shipped.
+- `TestCatalogFromEveryReleaseUpgrades` stops a catalog after each migration,
+  writes rows, and upgrades it to the latest.
+- A catalog listing a migration the binary does not have was opened by a newer
+  build; the server refuses to start rather than run against a schema its code
+  does not describe. Rolling back the box means restoring the catalog backup
+  taken before the upgrade.
+- Every file runs on both SQLite and PostgreSQL. Statements are split on `;`,
+  so no `;` inside a string literal.
+- SQLite alters little in place: `ADD COLUMN` and (3.35+) `DROP COLUMN` of an
+  unindexed column do; anything else is the copy-and-rename table rebuild. A
+  rebuild of a table other tables reference needs `foreign_keys` off, which
+  SQLite ignores inside a transaction, so the runner gains that switch the
+  first time a migration needs it.
+- When a change needs something only the files can tell — a new EXIF field, a
+  new rendition — the migration adds the column and the release says to run
+  `memries-indexer -force`. That re-reads every file into the same rows; it is
+  a reindex, not a wipe.
+
+`0001_init.sql` as of 2026-12-02 is the baseline. Before then it was edited in
+place, so a catalog built from an older copy of it needs one last
+`make db-clear`.
 
 ## Consequences
 

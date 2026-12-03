@@ -537,3 +537,35 @@ func keysOf(repo *memPhotos) []string {
 	}
 	return out
 }
+
+func TestIndexKeysIndexesOnlyThoseFilesAndPrunesNothing(t *testing.T) {
+	root := t.TempDir()
+	writeJPEG(t, filepath.Join(root, "src", "old.jpg"), 200, 10, 10)
+	repo := &memPhotos{}
+	idx := newTestIndexer(t, root, repo)
+	ctx := context.Background()
+	if _, err := idx.Run(ctx, Options{Prefixes: []string{"src"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A new file appears, and an indexed one is not part of the request:
+	// IndexKeys must neither walk to the second nor prune the first.
+	writeJPEG(t, filepath.Join(root, "src", "upload", "2026", "05", "04", "new.jpg"), 10, 200, 10)
+	writeJPEG(t, filepath.Join(root, "src", "stray.jpg"), 10, 10, 200)
+	errs := idx.IndexKeys(ctx, []string{"src/upload/2026/05/04/new.jpg", "src/missing.jpg", "src/notes.txt"})
+	if errs[0] != nil {
+		t.Fatalf("new file: %v", errs[0])
+	}
+	if errs[1] == nil || errs[2] == nil {
+		t.Fatalf("missing and non-media keys must fail on their own: %v", errs)
+	}
+	if _, err := repo.GetPhotoByPath(ctx, "src/upload/2026/05/04/new.jpg"); err != nil {
+		t.Fatalf("new file not indexed: %v", err)
+	}
+	if _, err := repo.GetPhotoByPath(ctx, "src/stray.jpg"); err == nil {
+		t.Fatal("IndexKeys walked to a file it was not given")
+	}
+	if p, err := repo.GetPhotoByPath(ctx, "src/old.jpg"); err != nil || p.DeletedAt != nil {
+		t.Fatalf("IndexKeys pruned a file it was not given: %+v %v", p, err)
+	}
+}

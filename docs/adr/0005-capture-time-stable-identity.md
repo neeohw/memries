@@ -22,7 +22,10 @@ optional `tz_offset`, and `taken_at_source`, in this order:
 
 1. EXIF `DateTimeOriginal` (then digitized, then `DateTime`), with its offset
    when present
-2. Filesystem creation / birth time where the OS exposes it
+2. Filesystem creation / birth time where the OS exposes it, unless it is
+   later than the modification time: that is a copy's birth, made when the
+   file was copied or uploaded, and the mtime it kept is the better clue
+   ([0033](0033-photo-upload.md))
 3. File modification time
 
 The timeline and the period headings read

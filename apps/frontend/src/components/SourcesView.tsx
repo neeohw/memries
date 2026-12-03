@@ -4,7 +4,7 @@ import type { FolderPreview as Preview, Source, SourceInput, SourceType } from '
 import { ExcludeEditor, withPendingPattern } from './ExcludeEditor';
 import { FolderPreview } from './FolderPreview';
 import { joinLocation, splitLocation, trimRoot } from '../lib/sourcePath';
-import { DriveIcon, FoldersIcon, PlusIcon, SyncIcon } from './icons';
+import { DriveIcon, FoldersIcon, PlusIcon, SyncIcon, UploadIcon } from './icons';
 import { PageHeader } from './PageHeader';
 import { ScanProgress } from './ScanProgress';
 import type { IndexFailure } from '../lib/api';
@@ -44,7 +44,15 @@ const inputClass =
 type Draft = SourceInput & { password: string };
 
 function emptyDraft(): Draft {
-  return { name: '', type: 'local', location: '', username: '', password: '', excludes: [] };
+  return {
+    name: '',
+    type: 'local',
+    location: '',
+    username: '',
+    password: '',
+    excludes: [],
+    acceptUploads: false,
+  };
 }
 
 function draftFrom(source: Source): Draft {
@@ -55,6 +63,7 @@ function draftFrom(source: Source): Draft {
     username: source.username ?? '',
     password: '',
     excludes: source.excludes,
+    acceptUploads: source.acceptUploads,
   };
 }
 
@@ -245,6 +254,12 @@ function SourceCard({
           {source.username && (
             <p className="mt-0.5 truncate text-xs text-ink">
               {tr('folders.signedInAs', { username: source.username })}
+            </p>
+          )}
+          {source.acceptUploads && (
+            <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-cream px-2 py-0.5 text-xs font-medium text-plum">
+              <UploadIcon className="h-3.5 w-3.5" />
+              {tr('folders.receivesUploads')}
             </p>
           )}
         </div>
@@ -565,6 +580,21 @@ function SourceForm({
             />
           </label>
         </div>
+      )}
+
+      {!remote && (
+        <label className="flex items-start gap-3 text-sm text-plum">
+          <input
+            type="checkbox"
+            checked={draft.acceptUploads === true}
+            onChange={(event) => set({ acceptUploads: event.target.checked })}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-plum"
+          />
+          <span>
+            <span className="font-medium">{tr('folders.acceptUploads')}</span>
+            <span className="mt-0.5 block text-xs text-ink">{tr('folders.acceptUploadsHelp')}</span>
+          </span>
+        </label>
       )}
 
       <ExcludeEditor

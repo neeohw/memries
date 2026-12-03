@@ -10,6 +10,8 @@ export interface Source {
   hasPassword: boolean;
   /** Regexes matched against each folder's path below the source root. */
   excludes: string[];
+  /** The one folder readers upload into (ADR 0033). */
+  acceptUploads: boolean;
   updatedAt: string;
 }
 
@@ -21,6 +23,8 @@ export interface SourceInput {
   /** Omitted on edit to keep the stored password. */
   password?: string;
   excludes?: string[];
+  /** Local folders only; ticking it moves the flag here from any other. */
+  acceptUploads?: boolean;
 }
 
 /** One folder in a dry run's tree (ADR 0027). */

@@ -165,10 +165,9 @@ had its lower rungs turned by metadata the decoder had already honoured.
 
 ## Consequences
 
-- HEIC photos sort by when they were taken. Existing rows were indexed before
-  this, so the catalog needs `make db-clear` and a reindex.
+- HEIC photos sort by when they were taken.
 - `TakenAt` changes for every photo whose file records an offset, since it was
-  previously stored as UTC. Same reindex covers it.
+  previously stored as UTC.
 - The HEIF parser is ours to maintain. It is confined to finding one byte
   range, which is the smallest version of that job.
 - The orientation fix can only be checked where libvips exists:

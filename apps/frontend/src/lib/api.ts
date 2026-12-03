@@ -109,6 +109,7 @@ export type ApiSource = {
   username?: string;
   has_password?: boolean;
   excludes?: string[];
+  accept_uploads?: boolean;
   updated_at: string;
 };
 
@@ -121,6 +122,7 @@ export function mapSource(raw: ApiSource): Source {
     username: raw.username || undefined,
     hasPassword: raw.has_password === true,
     excludes: raw.excludes ?? [],
+    acceptUploads: raw.accept_uploads === true,
     updatedAt: raw.updated_at,
   };
 }
@@ -190,6 +192,8 @@ export function sourceBody(input: SourceInput): Record<string, unknown> {
   // indistinguishable from "no change" and make removing the last pattern
   // impossible.
   body.excludes = (input.excludes ?? []).map((p) => p.trim()).filter(Boolean);
+  // Always sent, for the same reason: false is a change, not an omission.
+  body.accept_uploads = input.type === 'local' && input.acceptUploads === true;
   return body;
 }
 

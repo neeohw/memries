@@ -185,9 +185,7 @@ browser would play them, which is a worse answer than leaving them alone.
 
 ## Consequences
 
-- **`duration_ms` is a new column**, so an existing catalog wants
-  `make db-clear` (the schema is edited in place while pre-release, ADR 0020).
-  `kind` already existed and was always `photo`.
+- **`duration_ms` is a column on `photos`**; `kind` says `photo` or `video`.
 - **The box needs `apt install ffmpeg`** beside libvips, and the Compose image
   grows by ffmpeg and its dependencies.
 - **Firefox is untested.** It will get the H.264 clips and probably not the

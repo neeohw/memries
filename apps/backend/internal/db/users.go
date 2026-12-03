@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const userColumns = `key, email, name, role, password_hash, locale, created_at`
+const userColumns = `key, email, name, role, locale, created_at`
 
 func UserKeyFromEmail(email string) string {
 	sum := sha1.Sum([]byte(strings.ToLower(email)))
@@ -23,7 +23,7 @@ func scanUser(sc rowScanner) (*User, error) {
 		u         User
 		createdAt int64
 	)
-	err := sc.Scan(&u.Key, &u.Email, &u.Name, &u.Role, &u.PasswordHash, &u.Locale, &createdAt)
+	err := sc.Scan(&u.Key, &u.Email, &u.Name, &u.Role, &u.Locale, &createdAt)
 	if err != nil {
 		return nil, err
 	}
@@ -35,8 +35,6 @@ func (s *Store) UpsertUserByEmail(ctx context.Context, email, name string) (*Use
 	key := UserKeyFromEmail(email)
 	email = strings.ToLower(email)
 	// A non-empty name refreshes the stored one; an empty name never clears it.
-	// password_hash is deliberately absent: upserting a user must never reset
-	// their password.
 	if _, err := s.exec(ctx, `
 		INSERT INTO users (key, email, name, role, created_at)
 		VALUES (?, ?, ?, ?, ?)

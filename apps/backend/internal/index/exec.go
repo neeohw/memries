@@ -112,6 +112,48 @@ func indexerArgs(opts Options, config string) []string {
 	return args
 }
 
+// IndexFiles indexes exactly these keys in a child process, for an upload
+// (ADR 0033). The server never decodes an image itself, so a single uploaded
+// file goes through the same binary a scan does; only the walk and the prune
+// are left out.
+//
+// The error says the child failed, not which file: the caller asks the
+// catalog afterwards which keys have a row.
+func (e *ExecRunner) IndexFiles(ctx context.Context, keys []string) error {
+	find := e.lookup
+	if find == nil {
+		find = indexerPath
+	}
+	bin, err := find()
+	if err != nil {
+		return err
+	}
+	args := []string{}
+	if e.Config != "" {
+		args = append(args, "--config", e.Config)
+	}
+	for _, k := range keys {
+		args = append(args, "--file", k)
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Cancel = func() error { return terminate(cmd) }
+	grace := e.Grace
+	if grace <= 0 {
+		grace = killGrace
+	}
+	cmd.WaitDelay = grace
+	setProcessGroup(cmd)
+	tail := &tailWriter{limit: stderrTail}
+	cmd.Stderr = tail
+	if err := cmd.Run(); err != nil {
+		if msg := tail.String(); msg != "" {
+			return fmt.Errorf("%w: %s", err, msg)
+		}
+		return err
+	}
+	return nil
+}
+
 func (e *ExecRunner) Run(ctx context.Context, opts Options) (Result, error) {
 	find := e.lookup
 	if find == nil {

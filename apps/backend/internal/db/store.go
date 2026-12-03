@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,6 +20,10 @@ import (
 	"github.com/memries/memries/internal/config"
 )
 
+// Migrations are append-only (ADR 0014): a file in here is never edited once
+// it has shipped, because a catalog that already applied it will not apply it
+// again. A schema change is a new file with the next number.
+//
 //go:embed migrations/*.sql
 var migrationFS embed.FS
 
@@ -109,7 +114,12 @@ func finishOpen(ctx context.Context, sqlDB *sql.DB, d dialect) (*Store, error) {
 		return nil, fmt.Errorf("db ping: %w", err)
 	}
 	s := &Store{db: sqlDB, dialect: d}
-	if err := s.migrate(ctx); err != nil {
+	migrations, err := fs.Sub(migrationFS, "migrations")
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, err
+	}
+	if err := s.migrate(ctx, migrations); err != nil {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
@@ -184,7 +194,9 @@ func (s *Store) weekExpr(col string) string {
 
 // --- migrations ---------------------------------------------------------
 
-func (s *Store) migrate(ctx context.Context) error {
+// migrate applies every file in migrations that schema_migrations does not
+// list yet, oldest first, each in its own transaction with its version row.
+func (s *Store) migrate(ctx context.Context, migrations fs.FS) error {
 	if _, err := s.exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    BIGINT PRIMARY KEY,
 		applied_at BIGINT NOT NULL
@@ -195,26 +207,46 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	entries, err := migrationFS.ReadDir("migrations")
+	entries, err := fs.ReadDir(migrations, ".")
 	if err != nil {
 		return err
 	}
 	names := make([]string, 0, len(entries))
+	known := map[int64]bool{}
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
-			names = append(names, e.Name())
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
+			continue
 		}
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		version, err := versionFromName(name)
+		version, err := versionFromName(e.Name())
 		if err != nil {
 			return err
 		}
+		if known[version] {
+			return fmt.Errorf("migration version %d is used twice", version)
+		}
+		known[version] = true
+		names = append(names, e.Name())
+	}
+	// A catalog that applied a migration this binary does not have was written
+	// by a newer build. Running against it would read a schema the code does
+	// not describe, so refuse rather than fail on the first query.
+	for version := range applied {
+		if !known[version] {
+			return fmt.Errorf("the catalog has migration %d, which this build does not know: "+
+				"it was opened by a newer Memries; run that version or restore a backup", version)
+		}
+	}
+	sort.Slice(names, func(i, j int) bool {
+		vi, _ := versionFromName(names[i])
+		vj, _ := versionFromName(names[j])
+		return vi < vj
+	})
+	for _, name := range names {
+		version, _ := versionFromName(name)
 		if applied[version] {
 			continue
 		}
-		body, err := migrationFS.ReadFile("migrations/" + name)
+		body, err := fs.ReadFile(migrations, name)
 		if err != nil {
 			return err
 		}

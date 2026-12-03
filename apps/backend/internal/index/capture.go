@@ -42,7 +42,11 @@ func ResolveCaptureTime(ex exif.Result, info storage.ObjectInfo) Capture {
 			Source:       SourceEXIF,
 		}
 	}
-	if !info.CreatedAt.IsZero() {
+	// A birth time later than the modification time belongs to a copy: the
+	// copy was born when it was made, and kept the original's mtime. That is
+	// every uploaded file (ADR 0033) and every photo copied with its times
+	// preserved, and for all of them the mtime is the one that says when.
+	if !info.CreatedAt.IsZero() && (info.ModTime.IsZero() || !info.CreatedAt.After(info.ModTime)) {
 		return captureFromFileTime(info.CreatedAt, SourceBirth)
 	}
 	if !info.ModTime.IsZero() {

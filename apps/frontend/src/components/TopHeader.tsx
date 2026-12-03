@@ -3,6 +3,7 @@ import { AccountButton } from './AccountButton';
 import { MemriesLogo } from './Logo';
 import { SettingsButton } from './SettingsButton';
 import { ThemeToggle } from './ThemeToggle';
+import { UploadButton } from './UploadButton';
 
 export function TopHeader({
   tab,
@@ -24,6 +25,7 @@ export function TopHeader({
         <p className="font-display text-lg font-semibold tracking-tight text-plum">Memries</p>
       </div>
       <div className="flex items-center">
+        <UploadButton />
         <ThemeToggle />
         {admin && onOpenSettings && (
           <SettingsButton selected={tab === 'folders'} onOpen={onOpenSettings} />

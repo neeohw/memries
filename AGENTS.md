@@ -27,6 +27,7 @@ In scope:
 - One shared library; favorites and Albums stay per reader ([0020](docs/adr/0020-server-wide-library.md))
 
 - Video: indexed, poster frame, played as-is, nothing transcoded ([0029](docs/adr/0029-video.md))
+- Upload by any reader into the one Folder flagged `accept_uploads` ([0033](docs/adr/0033-photo-upload.md))
 
 Out of scope unless the user asks: S3 storage, WebSockets, sharing graph, Piwigo import.
 
@@ -114,12 +115,11 @@ scan ([apps/e2e/scripts/source.mjs](apps/e2e/scripts/source.mjs)); with no
 Folder row the indexer walks nothing and still reports `complete`, so an empty
 library looks like seventy UI failures.
 
-A schema change means wiping the catalog first — `make e2e-wipe`, which stops
-the stack and deletes `.work/`. The schema is edited in place rather than
-migrated while the product is pre-release
-([0020](docs/adr/0020-server-wide-library.md)), so a new column only reaches a
-catalog that is rebuilt. `pnpm stack:down` and a plain `compose down -v` both
-keep it, because the catalog is a bind mount.
+A schema change is a new migration file, never an edit to a shipped one
+([0014](docs/adr/0014-pluggable-sql-store.md)); the suite's catalog upgrades
+on the next stack up like any other. `make e2e-wipe` (stops the stack, deletes
+`.work/`) is for a clean slate, not for schema changes. `pnpm stack:down` and
+a plain `compose down -v` both keep the catalog, because it is a bind mount.
 
 ## Scripts
 

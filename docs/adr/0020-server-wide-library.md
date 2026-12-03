@@ -87,8 +87,8 @@ make a Source silently index nothing.
 
 ## Consequences
 
-- **The catalog is not migrated.** This is pre-release; the schema is edited in
-  place and an existing database is deleted and reindexed.
+- Moving an existing catalog to this model meant deleting it and reindexing.
+  Schema changes since are migrations ([0014](0014-pluggable-sql-store.md)).
 - `MEMRIES_ADMIN_EMAILS` is now the only thing separating an administrator
   from a reader. There is no second credential and no sudo prompt.
 - Anyone who can sign in can see every photo. Accounts are a door, not a

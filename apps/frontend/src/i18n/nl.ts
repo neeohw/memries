@@ -155,6 +155,35 @@ export const nl: Messages = {
   admin: {
     open: 'Serverinstellingen',
   },
+  upload: {
+    button: 'Foto’s uploaden',
+    dropHint: 'Laat foto’s en video’s los om ze toe te voegen',
+    panelTitle: 'Uploaden',
+    summary: '{done} van {total} toegevoegd',
+    failedCount: {
+      one: '{count} niet toegevoegd',
+      other: '{count} niet toegevoegd',
+    },
+    close: 'Sluiten',
+    albumNote: 'Alles van deze upload staat in je album “Last upload”.',
+    state: {
+      queued: 'Wacht',
+      uploading: 'Uploaden',
+      indexing: 'Toevoegen aan de bibliotheek',
+      added: 'Toegevoegd',
+      duplicate: 'Staat al in de bibliotheek',
+      failed: 'Niet toegevoegd',
+    },
+    error: {
+      off: 'Uploaden staat uit. Een beheerder kan het aanzetten voor één map.',
+      unsupported: 'Geen foto of video die Memries kan tonen.',
+      tooLarge: 'Groter dan 2 GB.',
+      noSpace: 'De server heeft geen ruimte meer.',
+      unreadable: 'Het bestand kon niet als foto of video gelezen worden.',
+      network: 'De verbinding viel weg. Probeer deze opnieuw.',
+      failed: 'Er ging iets mis op de server.',
+    },
+  },
   folders: {
     intro:
       'Foto’s in deze mappen komen in de gedeelde bibliotheek. Originelen blijven staan waar ze staan; miniaturen worden één keer gemaakt en op deze server bewaard.',
@@ -199,6 +228,10 @@ export const nl: Messages = {
     hintLocalOutside:
       'Deze map ligt buiten {roots}, de enige mappen die deze server mag lezen. Opslaan lukt pas als MEMRIES_SOURCE_ROOTS die map bevat.',
     hintWebdav: 'Nextcloud, ownCloud, Synology of een andere WebDAV-server.',
+    acceptUploads: 'Uploads hier ontvangen',
+    acceptUploadsHelp:
+      'Wat lezers uploaden komt in upload/ in deze map, in een map per dag waarop het gemaakt is: upload/2026/05/04/. Eén map ontvangt uploads; dit aanvinken verplaatst dat naar hier.',
+    receivesUploads: 'Ontvangt uploads',
     excludeTitle: 'Mappen overslaan',
     excludeTitleNamed: 'Mappen overslaan in {folder}',
     excludeHelp:
