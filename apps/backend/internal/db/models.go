@@ -79,12 +79,6 @@ type User struct {
 	Email string `json:"email"`
 	Name  string `json:"name"`
 	Role  string `json:"role"`
-	// PasswordHash is vestigial. Memries holds no passwords — a forward-auth
-	// proxy authenticates, and this server reads who it says is asking
-	// (ADR 0032). The column stays until the schema is next edited in place,
-	// because dropping it means wiping the catalog (ADR 0020) and there is
-	// nothing to gain from making someone reindex a library for it.
-	PasswordHash string `json:"-"`
 	// Locale is 'en', 'nl', or empty to follow the browser (ADR 0021).
 	Locale    string    `json:"locale"`
 	CreatedAt time.Time `json:"created_at"`
@@ -103,9 +97,12 @@ type Source struct {
 	Secret   string `json:"secret,omitempty"` // sealed password; never leaves the backend
 	// Excludes are regular expressions matched against each directory's path
 	// below the Source root. A matching tree is never walked (ADR 0020).
-	Excludes  []string  `json:"excludes,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Excludes []string `json:"excludes,omitempty"`
+	// AcceptUploads marks the one local Folder whose upload/ directory
+	// receives what readers upload (ADR 0033).
+	AcceptUploads bool      `json:"accept_uploads,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type Album struct {

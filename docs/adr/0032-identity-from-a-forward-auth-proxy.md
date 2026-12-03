@@ -135,12 +135,8 @@ than offering a button with nothing to do.
 - **`mode: none` has no "signed out" state**, so nothing in the interface can
   express one: the Account page shows no sign-out, because there is nowhere to
   go and nothing to end.
-- **`password_hash` stays in the schema, unused.** The schema is edited in
-  place rather than migrated while the product is pre-release
-  ([0020](0020-server-wide-library.md)), so dropping the column means wiping
-  the catalog — and nobody should have to reindex 11,000 photos to remove a
-  column nothing reads. It goes with the next schema change that needs a wipe
-  anyway.
+- **`password_hash` is dropped** by migration `0003`, on the next start of an
+  existing catalog ([0014](0014-pluggable-sql-store.md)).
 - `server.session_key` stays, and still matters: it seals WebDAV folder
   passwords ([0013](0013-admin-managed-sources.md)). It no longer signs a
   session, so rotating it signs nobody out — it just means re-entering folder

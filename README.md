@@ -284,10 +284,13 @@ Rate limiting sign-in attempts is the proxy's job now, and tinyauth does it.
 One SQLite file by default, or PostgreSQL via `database.driver: postgres`
 ([ADR 0014](docs/adr/0014-pluggable-sql-store.md)). Schema lives in
 `apps/backend/internal/db/migrations/`, embedded in the binary and applied at
-start-up.
+start-up. Migrations are append-only, so upgrading keeps the catalog — no
+wipe, no reindex ([ADR 0014](docs/adr/0014-pluggable-sql-store.md)). Take a
+copy of the catalog before upgrading: a newer catalog refuses to open in an
+older build, so rolling back means restoring that copy.
 
 - `photos` — `key` is normally the content sha256, plus `taken_at`, `taken_at_local`, `storage_*`, `dims_*`, EXIF columns, `thumb_*`. No owner: the library is server-wide
-- `users` — `key` is sha1(email), plus `password_hash` (argon2id, never serialised)
+- `users` — `key` is sha1(email), plus name, role and interface language; no password (the proxy authenticates)
 - `favorites` — `(user_key, photo_key)`; a heart belongs to the reader who pressed it
 - `albums` and `album_photos` — the membership join table
 - `sources` — admin-managed folders, with sealed credentials

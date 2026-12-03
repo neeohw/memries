@@ -26,6 +26,11 @@ func main() {
 	// the set the parent recorded on the run row (ADR 0004).
 	var sourceIDs sourceList
 	flag.Var(&sourceIDs, "source", "index only this source id; repeat for several (default: every source)")
+	// Repeatable: index exactly these keys ("<source id>/<path>") and nothing
+	// else — no walk, no prune. How an upload appears without a scan
+	// (ADR 0033).
+	var files sourceList
+	flag.Var(&files, "file", "index only this file key (<source id>/<path>); repeat for several")
 	conc := flag.Int("concurrency", 4, "worker count")
 	force := flag.Bool("force", false, "reindex + regenerate thumbs even if files look unchanged")
 	configPath := flag.String("config", "", "path to memries.yaml (default: $MEMRIES_CONFIG, ./memries.yaml, /etc/memries/config.yaml)")
@@ -65,6 +70,20 @@ func main() {
 		os.Exit(1)
 	}
 	reg := &sources.Registry{Repo: dbc, Sealer: sealer, Roots: cfg.Library.Roots, Log: log}
+	if len(files) > 0 {
+		idx := &index.Indexer{Store: reg, DB: dbc, Thumb: tg, Log: log}
+		failed := false
+		for n, err := range idx.IndexKeys(ctx, files) {
+			if err != nil {
+				failed = true
+				log.Error("index file", "key", files[n], "err", err)
+			}
+		}
+		if failed {
+			os.Exit(1)
+		}
+		return
+	}
 	scopes, err := reg.Scopes(ctx)
 	if err != nil {
 		log.Error("sources", "err", err)

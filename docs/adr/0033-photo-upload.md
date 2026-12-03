@@ -1,188 +1,165 @@
 # ADR 0033 — Photo upload
 
-- Status: proposed — nothing here is built, and the open questions below are
-  unanswered
-- Date: 2026-12-01
-- Would amend: [0004](0004-cursor-paginated-photos.md) (indexing is admin-only
-  and never automatic), [0013](0013-admin-managed-sources.md) (a Source is read
-  in place and `sources.Registry` is read-only),
-  [0020](0020-server-wide-library.md) (Photos name no owner),
-  [0024](0024-admin-area.md) (the nav bar is browsing only),
-  [0028](0028-yaml-configuration.md) (new configuration keys)
+- Status: accepted
+- Date: 2026-12-01 (built 2026-12-02)
+- Amends: [0004](0004-cursor-paginated-photos.md) (indexing is admin-only and
+  never automatic), [0005](0005-capture-time-stable-identity.md) (birth time of
+  a copy), [0013](0013-admin-managed-sources.md) (a Source is read in place),
+  [0024](0024-admin-area.md) (what sits beside the nav)
 
 ## Context
 
-The ask: **every reader may upload photos**, and the bytes must land inside one
-of the folders that already synchronize the library — either an `uploads`
-folder under that Folder's root, or a folder named for the upload session the
-uploader chooses.
+Every reader may upload photos, and the bytes land inside a Folder that
+already feeds the library, so the files on disk stay the library and the
+catalog stays a cache of them.
 
-Three facts in the current code decide most of the design, and two of them say
-"not possible as written".
+Three facts shaped the design. Only `storage.Local` can write — WebDAV is
+read-only — so uploads reach a **local** Folder and never a WebDAV one.
+Nothing notices a new file: an Index run is an admin pressing Scan
+([0004](0004-cursor-paginated-photos.md)). And the server never decodes an
+image itself; indexing happens in the `memries-indexer` child
+([0004](0004-cursor-paginated-photos.md)).
 
-**Sources are read-only.** `sources.Registry.Put` returns
-`storage.ErrReadOnly` (`apps/backend/internal/sources/registry.go:90`), as does
-`storage.WebDAV.Put` (`apps/backend/internal/storage/webdav.go:42`). Only
-`storage.Local` can write. So uploads can reach a **local** Folder and never a
-WebDAV one.
+## Decision
 
-**Nothing notices a new file.** An Index run is started by an admin pressing
-Scan (`apps/backend/internal/api/index.go:42`), and a status read is row
-lookups only — no disk walk ([0004](0004-cursor-paginated-photos.md)). A file
-written by an upload is invisible until somebody with the gear scans.
+### The receiving Folder
 
-**Photos name nobody.** The library is server-wide and `photos` has no owner
-column ([0020](0020-server-wide-library.md)). There is no place to record who
-uploaded what, and the schema is edited in place pre-release, so adding one
-means deleting the catalog and reindexing.
+A per-Folder admin flag, `accept_uploads`, on local Folders only, set with a
+checkbox on the Folder form. Exactly one Folder carries it: saving it on one
+clears it on every other, in the same transaction (`db/sources.go`). It is the
+only switch — no Folder flagged means upload is off, and the upload button is
+not shown. There is no `memries.yaml` key for it.
 
-## Gaps in the request, with a proposed default for each
+The flag is refused when the Folder's excludes would hide `upload/` or its
+day directories, because everything uploaded would be written and never
+indexed (`sources.acceptsUploads`).
 
-Each gap is something the request does not settle. The default is what will be
-built if the answer is "yes, those".
+### Where the file lands
 
-### 1. Which folder receives the upload
+```
+<folder root>/upload/2026/05/04/IMG_1234.jpg
+```
 
-Only a local Folder can. Several may exist, and the request does not say which.
+`upload/` and the date directories are created on demand. The date is the
+`taken_at_local` calendar day — the day the timeline shows it under
+([0005](0005-capture-time-stable-identity.md)) — so the disk and the interface
+agree. It is resolved before the file is placed, the way the indexer will
+resolve it: EXIF, or a video's own tags through ffprobe, then the browser's
+`File.lastModified`. The written file's mtime is stamped with that same
+`lastModified`, so a later full scan files a photo without EXIF under the same
+day.
 
-**Default.** A new per-Folder admin flag, `accepts_uploads`, settable on local
-Folders only. Exactly one Folder carries it. With none set, upload is refused
-with a message naming what to do, not a 500.
+An upload has no birth time of its own — the copy is born when it is written —
+and birth time outranks mtime. On Linux, the box, there is none to read. On a
+filesystem that has one, a birth time later than the mtime is now taken as a
+copy's and ignored ([0005](0005-capture-time-stable-identity.md)).
 
-### 2. Who makes the uploaded file appear
+The file name is the uploaded name reduced to a base name: no directory part,
+no leading dots, no control characters, at most 120 bytes, an extension
+`index.IsMedia` accepts (`upload.CleanName`). A different file of the same
+name already in that day gets `-2`, `-3`, … before the extension, chosen and
+renamed into under one lock. No other user input becomes a path.
 
-**Default.** The upload handler indexes that one file in process, immediately
-after the write, reusing the indexer's per-file path rather than starting a
-run. One decode plus the thumbnail ladder is affordable on the board; a full
-walk is not. HEIC still needs the `-tags vips` build
-([0025](0025-heic-and-the-cgo-build.md)) — the pure Go build accepts the
-extension and fails the thumbnails.
+### Who uploaded
 
-### 3. Attribution
+Not recorded. Neither the path nor `photos` names the uploader. The only trace
+is the uploader's *Last upload* Album, which their next upload replaces.
 
-**Default.** No new column, so no catalog wipe. Who uploaded survives only in
-the path (`uploads/<uploader>/<session>/…`). An `uploaded_by` column is the
-alternative and costs a catalog rebuild.
+### The *Last upload* Album
 
-### 4. `auth.mode: none`
+Each reader has one Album named **Last upload**, created on their first
+upload and marked by `albums.upload_session`, not by its name — renaming it,
+or naming another Album the same, confuses nothing. One upload session — one
+drop or one file-picker selection — carries a session id on every request.
+The first request of a new id empties the Album, moves it to the top of the
+list, and takes the id; every file of the session is added. A file refused as
+already in the library is still added, since the reader did choose it. Under
+`auth.mode: none` everyone is the same admin, so there is one shared *Last
+upload* ([0032](0032-identity-from-a-forward-auth-proxy.md)).
 
-In `none` there is no sign-in and everyone is the same admin
-([0032](0032-identity-from-a-forward-auth-proxy.md)). "Every user may upload"
-there means anybody who can reach the port may write files to the library disk.
+The timeline scatters a session by capture date and folders are shown
+nowhere, so this Album is how a reader finds what they just added.
 
-**Default.** Upload works in both modes but is off until `uploads.enabled` is
-set in `memries.yaml`, so a `none` deployment turns it on knowingly.
+### `auth.mode: none`
 
-### 5. Capture time for uploads
+Upload is allowed. In `none` anybody who can reach the port may then write
+files to the library disk; ticking `accept_uploads` is the decision to allow
+that.
 
-TakenAt falls back to filesystem birth time, then mtime
-([0005](0005-capture-time-stable-identity.md)). A browser upload has no birth
-time and the written file's mtime is the moment of upload, so every photo
-without EXIF — screenshots, messenger copies — lands in the timeline at upload
-time instead of when it was taken.
+### Writing
 
-**Default.** The client sends `File.lastModified` and the handler stamps the
-written file with it. A guess, but a better one.
+`PUT /api/upload?name=…&size=…&modified=…&session=…`, the file as the raw body
+(`api/upload.go`, `internal/upload`):
 
-### 6. Bytes already in the library
+1. Stream to `upload/.incoming/<random>.part` under the Folder, hashing and
+   keeping the first bytes. Inside the Folder so the final rename never
+   crosses a filesystem; named `.part`, which is not media, so a scan walking
+   past indexes nothing in it. Exactly `size` bytes must arrive.
+2. The first bytes must be what the extension claims — JPEG, PNG, GIF, WebP,
+   an ISO-BMFF `ftyp` for HEIC/HEIF, a QuickTime or MP4 box, WebM's EBML
+   header (`upload.MatchesExtension`).
+3. A hash already live in `photos`: nothing is placed, the existing photo
+   joins the Album, and the answer is 409 with that photo.
+4. Resolve the capture day, stamp the mtime, fsync, rename into
+   `upload/YYYY/MM/DD/` — one atomic appearance.
+5. Index that one file with `memries-indexer --file <key>`: the per-file path,
+   no walk, no prune, the last run's failure list untouched
+   (`index.Indexer.IndexKeys`). One child at a time; keys that arrive while
+   one runs go to the next together. If the file then has no row it is
+   removed again and the answer is 422, so an unreadable upload does not sit
+   in the library failing every scan. Two copies of the same bytes uploaded
+   at once end as one photo and one duplicate.
 
-`hash` is unique: one copy of a file in the library. Writing a duplicate first
-and indexing after leaves the file on disk with no Photo row — an orphan the
-prune pass will not explain.
+The request outlives the server's 30-second timeout, like a dry run
+(`api.IsUpload`).
 
-**Default.** Hash in memory before writing. On a hit, 409 and "already in the
-library", with nothing written.
+### Transport and limits
 
-### 7. Removing an upload
+One PUT per file, three in flight, 2GiB per file, refused when free space is
+under twice the file size. `size` travels in the query as well as in
+Content-Length because Apache forwards request bodies chunked and the length
+is gone by the time the server sees it. nginx in the package already passes
+bodies unbuffered and unbounded; Apache's `LimitRequestBody` is lifted for
+`/api/upload`; Caddy has no limit. Per-file progress and a per-file error
+list, no resume.
 
-`SoftDeletePhoto` exists but is only called by the prune pass when a file has
-left the disk (`apps/backend/internal/index/prune.go:29`). No HTTP route
-deletes a photo. So a mistaken upload can only be undone by someone with shell
-access removing the file and letting the next scan prune the row.
+| Refusal | Status |
+| --- | --- |
+| No Folder accepts uploads | 503 |
+| Missing session, bad name, short body | 400 |
+| Not media, or bytes that disagree with the extension | 415 |
+| No length | 411 |
+| Over 2GiB | 413 |
+| Free space under twice the file | 507 |
+| Written, but the indexer could not read it | 422 |
+| Already in the library | 409, with the photo |
 
-**Default.** Out of scope, stated here rather than discovered later. Letting an
-uploader remove their own upload is the obvious follow-up.
+### The affordance
 
-### 8. An upload session is invisible as a group
+An upload button beside the theme toggle, in the side rail and the phone
+header, and drag-and-drop anywhere in the app, both only while a Folder
+accepts uploads. A panel in the corner lists each file with its progress and
+its outcome, and stays until closed. English and Dutch copy
+([0021](0021-interface-languages.md)). Upload belongs to every reader, so it
+is not behind the gear ([0024](0024-admin-area.md)).
 
-The timeline is ordered by capture date and folders are not shown anywhere in
-the interface. A session folder is a fact about the disk; it does not help a
-reader find what they just added, which will be scattered across the timeline
-by capture date. Albums are the interface's only grouping
-([0020](0020-server-wide-library.md)).
+### Not in scope
 
-**Default.** An upload session also creates an Album named after the session,
-owned by the uploader. This is probably the part of the request that the
-"folder name for the session" was really asking for.
+Removing an upload. No HTTP route deletes a photo; a mistaken upload is
+removed from disk by someone with shell access and pruned by the next scan.
 
-### 9. The session name is user input used as a filesystem path
+## Consequences
 
-It needs: traversal, absolute paths and leading dots refused; slashes removed;
-collision with an existing folder resolved; the same name reused on a second
-visit rather than duplicated; Unicode and case collisions considered; and a
-check against that Folder's exclude regexes
-([0020](0020-server-wide-library.md)) — a session folder that matches an
-exclude is uploaded and then invisible forever.
-
-**Default.** `uploads/<YYYY-MM-DD> <slug>/`, slug from `[a-z0-9 -]`, 60
-characters, `-2` on collision, and a 400 when the resulting path matches an
-exclude.
-
-### 10. A half-written file during a scan
-
-An Index run walking while an upload streams can index a partial file.
-
-**Default.** Stream to a temporary directory outside the Folder, fsync, then
-rename into place — one atomic appearance.
-
-### 11. Size and transport
-
-Nothing in the request settles: per-file cap, request body cap, one request per
-file or a batch, how many in flight, resume, cancel, progress, or what happens
-when the disk is full. Video is stored as uploaded and never transcoded
-([0029](0029-video.md)), so multi-gigabyte files are real. Caddy in Compose and
-the nginx or Apache in front of the `.deb` ([0030](0030-debian-package.md)) both
-cap request bodies; nginx's default is 1MB and answers 413.
-
-**Default.** One PUT per file, three in flight, 2GiB per file, refused when
-free space is under twice the file size, body limits raised in the Compose
-Caddyfile and in the package's server snippet, per-file progress and a per-file
-error list, no resume.
-
-### 12. What may be uploaded
-
-**Default.** Exactly what `index.IsMedia` accepts — `.jpg`, `.jpeg`, `.png`,
-`.webp`, `.gif`, `.heic`, `.heif` and the video extensions — checked by magic
-bytes as well as by extension.
-
-### 13. Where the affordance lives
-
-The nav bar is browsing only and administration hides behind the gear
-([0024](0024-admin-area.md)). Upload belongs to every reader, so it is neither.
-
-**Default.** An upload button in the nav bar and drag-and-drop onto the
-timeline, with English and Dutch dictionary entries
-([0021](0021-interface-languages.md)).
-
-## Consequences if accepted
-
-- `storage.Local` gains a writing caller; `sources.Registry` grows a
-  write path for the one Folder that accepts uploads, and
-  [0013](0013-admin-managed-sources.md) is rewritten rather than annotated,
-  because "a Source is read-only" stops being true.
-- [0004](0004-cursor-paginated-photos.md) is amended: indexing one file happens
-  without an admin and without a run.
-- `uploads.enabled` and the per-Folder flag are new configuration
-  ([0028](0028-yaml-configuration.md)).
-- A Playwright scenario joins the suite, which is a twenty-minute run and asked
-  for before it is started ([0012](0012-e2e-one-suite-two-profiles.md)).
-
-## Open questions
-
-1. **Which Folder** receives uploads — the `accepts_uploads` flag, or a single
-   path in `memries.yaml`?
-2. **Attribution** — path only, or an `uploaded_by` column and the catalog
-   rebuild it costs?
-3. Is upload allowed at all under `auth.mode: none`?
-4. Does an upload session create an Album (gap 8)?
-5. Is removing an upload in scope (gap 7)?
+- A Source is no longer only read: the upload Folder is written to, by the
+  upload service, on its own filesystem path. `sources.Registry` itself stays
+  read-only as a `storage.Storage`; it only names the Folder
+  (`Registry.UploadFolder`).
+- One file is indexed without an admin and without a run
+  ([0004](0004-cursor-paginated-photos.md)).
+- `sources.accept_uploads` and `albums.upload_session` arrive by migration
+  `0004`; an existing catalog upgrades on start
+  ([0014](0014-pluggable-sql-store.md)).
+- The server needs `ffprobe` to file a video by its own date; without it a
+  video is filed by `lastModified`, and the indexer still reads its tags.
+- No Playwright scenario covers upload yet
+  ([0012](0012-e2e-one-suite-two-profiles.md)).

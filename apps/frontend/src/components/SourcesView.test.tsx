@@ -11,6 +11,7 @@ const nas: Source = {
   username: 'me',
   hasPassword: true,
   excludes: [],
+  acceptUploads: false,
   updatedAt: '2026-09-22T10:00:00Z',
 };
 
@@ -349,6 +350,34 @@ describe('SourcesView', () => {
     // Committed, not duplicated: it is now a listed pattern.
     expect(screen.getByRole('button', { name: 'Stop skipping ^RAW' })).toBeTruthy();
     expect(screen.getByLabelText('Pattern to skip')).toHaveValue('');
+  });
+
+  it('offers the upload flag on a local folder only, and sends it', async () => {
+    const props = renderView({ sources: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Add folder' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Receive uploads here/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect folder' }));
+    await waitFor(() => expect(props.onCreate).toHaveBeenCalledTimes(1));
+    expect(props.onCreate).toHaveBeenCalledWith(expect.objectContaining({ acceptUploads: true }));
+  });
+
+  it('marks the folder that receives uploads, and has no flag for WebDAV', () => {
+    renderView({
+      sources: [
+        nas,
+        {
+          ...nas,
+          id: '8',
+          name: 'Home',
+          type: 'local',
+          location: '/data/photos',
+          acceptUploads: true,
+        },
+      ],
+    });
+    expect(screen.getAllByText('Receives uploads')).toHaveLength(1);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    expect(screen.queryByRole('checkbox', { name: /Receive uploads here/ })).toBeNull();
   });
 
   it('keeps a stored pattern visible when the folder is reopened', () => {

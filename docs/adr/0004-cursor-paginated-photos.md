@@ -25,7 +25,10 @@ interrupted run — made **every page load** walk the whole library again. The
 reader had not asked for it and could not tell it was happening beyond a
 splash that would not go away.
 
-So the only trigger in the interface is **Scan on the Folders page**. The
+So the only trigger in the interface for a run is **Scan on the Folders
+page**. An upload indexes the one file it wrote, through the same indexer
+binary with `--file`, and is not a run: no walk, no prune, no run row
+([0033](0033-photo-upload.md)). The
 timeline's sync button is gone and the splash's auto-start with it; the splash
 reports a run and no longer causes one. `not_started` became something to
 display rather than something to act on, and the heuristics behind it

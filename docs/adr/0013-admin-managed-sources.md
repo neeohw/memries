@@ -8,7 +8,10 @@
 
 The library is fed by **Sources**: folders an admin adds in the Folders tab.
 Originals are read in place; Thumbs are always generated into the local cache,
-so a slow or read-only Source never becomes the thumbnail store.
+so a slow or read-only Source never becomes the thumbnail store. The one
+exception to "read" is the local Folder flagged to receive uploads, whose
+`upload/` directory the upload service writes into
+([0033](0033-photo-upload.md)).
 
 ## Decision
 
@@ -30,8 +33,8 @@ so a slow or read-only Source never becomes the thumbnail store.
   The Folder's `location`, the absolute path on the server, stays admin-only.
 - **Backends.** `storage.OpenLocal` requires an existing directory, so an
   unmounted disk is an error rather than an empty library that prunes
-  everything. `storage.WebDAV` is read-only. Network shares are mounted on the
-  server and added as a local path.
+  everything. `storage.WebDAV` is read-only, so a WebDAV Folder cannot receive
+  uploads. Network shares are mounted on the server and added as a local path.
 - **Local paths** must be absolute and inside `MEMRIES_LOCAL_ROOT` or a
   `MEMRIES_SOURCE_ROOTS` entry, checked both literally and after resolving
   symlinks — a link inside an allowed root must not point the indexer

@@ -55,7 +55,7 @@ help:
 	$(info make install-requirements  Host Node 22, Go 1.26, corepack pnpm)
 	$(info make e2e             Playwright BDD against the isolated memries-e2e stack)
 	$(info make e2e-down        Stop the isolated e2e stack; keep its state)
-	$(info make e2e-wipe        Stop it and delete its state; needed after a schema change)
+	$(info make e2e-wipe        Stop it and delete its state)
 	$(info make e2e-docker      Plan the one-stack e2e suite)
 	$(info make e2e-docker FORCE=1)
 	$(info make e2e-docker-force  Plan a fresh suite run (refresh last-runs))
@@ -115,9 +115,8 @@ e2e-down:
 	$(REQUIRE_ENV)
 	pnpm --filter @memries/e2e run stack:down
 
-# The one to reach for after editing 0001_init.sql: the schema is edited in
-# place while pre-release (ADR 0020), so a new column only reaches a catalog
-# that is rebuilt.
+# A clean slate. Not needed for schema changes: those are migrations and the
+# catalog upgrades on the next stack up (ADR 0014).
 e2e-wipe:
 	$(REQUIRE_ENV)
 	pnpm --filter @memries/e2e run stack:wipe

@@ -11,6 +11,7 @@ import {
 } from '../lib/api';
 import type { SourceInput } from '../models/source';
 import { indexQueryKey } from './useIndex';
+import { uploadStatusQueryKey } from './useUploads';
 
 export const meQueryKey = ['me'] as const;
 export const sourcesQueryKey = ['admin', 'sources'] as const;
@@ -43,6 +44,8 @@ function useSourceMutation<T>(mutationFn: (vars: T) => Promise<unknown>) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: sourcesQueryKey });
       void queryClient.invalidateQueries({ queryKey: indexQueryKey });
+      // Saving a folder may have turned uploads on, off, or moved them.
+      void queryClient.invalidateQueries({ queryKey: uploadStatusQueryKey });
     },
   });
 }

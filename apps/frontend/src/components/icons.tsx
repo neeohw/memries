@@ -224,3 +224,11 @@ export function CheckIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function UploadIcon(props: IconProps) {
+  return (
+    <svg {...icon(props)}>
+      <path d="M12 15V5m0 0 4 4m-4-4-4 4M5 18.5h14" />
+    </svg>
+  );
+}

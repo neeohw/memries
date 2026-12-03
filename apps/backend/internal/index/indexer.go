@@ -226,6 +226,39 @@ func (i *Indexer) Run(ctx context.Context, opts Options) (Result, error) {
 	return res, nil
 }
 
+// IndexKeys indexes exactly these files: no walk, no prune, and the failure
+// list of the last run left alone. It is how an upload appears without a scan
+// (ADR 0033) — a walk of every Folder to find one new file is the cost the
+// per-file path exists to avoid.
+//
+// Each key is answered on its own, in order, so one bad file does not hide
+// what happened to the others. The files are told apart from a run's: this
+// writes no run row and no progress.
+func (i *Indexer) IndexKeys(ctx context.Context, keys []string) []error {
+	seen := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		seen[k] = true
+	}
+	pa := pass{force: false, seen: seen}
+	errs := make([]error, len(keys))
+	for n, key := range keys {
+		if !isMedia(key) {
+			errs[n] = fmt.Errorf("%s: not a photo or video", key)
+			continue
+		}
+		info, err := i.Store.Stat(ctx, key)
+		if err != nil {
+			errs[n] = err
+			continue
+		}
+		info.Key = key
+		if _, err := i.indexOne(ctx, info, pa); err != nil {
+			errs[n] = err
+		}
+	}
+	return errs
+}
+
 // pass is what one run knows that a single file's decisions depend on.
 //
 // seen and unreadable are complete before the first worker starts — the walk

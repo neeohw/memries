@@ -318,3 +318,69 @@ func prefixColumns(cols, alias string) string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+// UploadAlbumName is the name of each reader's upload Album (ADR 0033).
+const UploadAlbumName = "Last upload"
+
+// StartUploadSession returns the key of the reader's "Last upload" Album,
+// ready for session: created on their first upload, and emptied when session
+// is not the one that last filled it. Every request of an upload session
+// calls this, and only the first of a new session changes anything, so the
+// Album always holds the reader's most recent upload and nothing older.
+//
+// The Album is found by its upload_session column, not by name: a reader may
+// rename it, or call another Album "Last upload", without either confusing
+// the next upload.
+//
+// Bumping created_at on a new session puts the Album first in the list,
+// which is newest first, so what was just uploaded is the first thing on the
+// Albums page.
+func (s *Store) StartUploadSession(ctx context.Context, ownerID, session string) (string, error) {
+	session = strings.TrimSpace(session)
+	if session == "" {
+		return "", errors.New("upload session is required")
+	}
+	var key string
+	err := s.tx(ctx, func(t *sql.Tx) error {
+		var current string
+		err := t.QueryRowContext(ctx, s.rebind(`
+			SELECT key, upload_session FROM albums
+			WHERE owner_id = ? AND upload_session <> ''
+			ORDER BY created_at DESC, key DESC LIMIT 1`), ownerID).Scan(&key, &current)
+		now := micros(time.Now().UTC())
+		if errors.Is(err, sql.ErrNoRows) {
+			key = newDocumentKey()
+			_, err = t.ExecContext(ctx, s.rebind(`
+				INSERT INTO albums (key, name, owner_id, visibility, created_at, upload_session)
+				VALUES (?, ?, ?, 'private', ?, ?)`),
+				key, UploadAlbumName, ownerID, now, session)
+			return err
+		}
+		if err != nil || current == session {
+			return err
+		}
+		if _, err := t.ExecContext(ctx, s.rebind(
+			`DELETE FROM album_photos WHERE album_key = ?`), key); err != nil {
+			return err
+		}
+		_, err = t.ExecContext(ctx, s.rebind(
+			`UPDATE albums SET upload_session = ?, created_at = ? WHERE key = ?`),
+			session, now, key)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// AddToUploadAlbum puts one Photo in an upload Album. No owner check: the
+// key came from StartUploadSession for the same reader in the same request.
+func (s *Store) AddToUploadAlbum(ctx context.Context, albumKey, photoKey string) error {
+	_, err := s.exec(ctx, `
+		INSERT INTO album_photos (album_key, photo_key, added_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT (album_key, photo_key) DO NOTHING`,
+		albumKey, photoKey, micros(time.Now().UTC()))
+	return err
+}

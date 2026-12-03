@@ -54,32 +54,38 @@ type Input struct {
 	// Excludes are regular expressions matched against each directory's path
 	// below this Source's root; a matching tree is never walked (ADR 0020).
 	Excludes []string `json:"excludes"`
+	// AcceptUploads makes this the Folder readers upload into (ADR 0033).
+	// Local Folders only; setting it here clears it on every other Folder.
+	AcceptUploads bool `json:"accept_uploads"`
 }
 
 // View is a Source as the admin UI sees it: never includes the password.
 type View struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Type        string    `json:"type"`
-	Location    string    `json:"location"`
-	Username    string    `json:"username,omitempty"`
-	HasPassword bool      `json:"has_password"`
-	Excludes    []string  `json:"excludes,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`
+	Location    string   `json:"location"`
+	Username    string   `json:"username,omitempty"`
+	HasPassword bool     `json:"has_password"`
+	Excludes    []string `json:"excludes,omitempty"`
+	// AcceptUploads marks the Folder readers upload into (ADR 0033).
+	AcceptUploads bool      `json:"accept_uploads"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 func viewOf(s db.Source) View {
 	return View{
-		ID:          s.Key,
-		Name:        s.Name,
-		Type:        s.Type,
-		Location:    s.Location,
-		Username:    s.Username,
-		HasPassword: s.Secret != "",
-		Excludes:    s.Excludes,
-		CreatedAt:   s.CreatedAt,
-		UpdatedAt:   s.UpdatedAt,
+		ID:            s.Key,
+		Name:          s.Name,
+		Type:          s.Type,
+		Location:      s.Location,
+		Username:      s.Username,
+		HasPassword:   s.Secret != "",
+		Excludes:      s.Excludes,
+		AcceptUploads: s.AcceptUploads,
+		CreatedAt:     s.CreatedAt,
+		UpdatedAt:     s.UpdatedAt,
 	}
 }
 
@@ -357,10 +363,66 @@ func (r *Registry) apply(ctx context.Context, src *db.Source, in Input, keepSecr
 	if err != nil {
 		return err
 	}
+	if in.AcceptUploads {
+		if err := acceptsUploads(typ, excludes); err != nil {
+			return err
+		}
+	}
 	src.Name, src.Type, src.Location, src.Username, src.Secret = name, typ, loc, username, secret
 	src.Excludes = excludes
+	src.AcceptUploads = in.AcceptUploads
 	src.UpdatedAt = time.Now().UTC()
 	return r.probe(ctx, *src)
+}
+
+// UploadDir is the directory under an upload Folder's root that receives
+// uploads, one subdirectory per year, month and day (ADR 0033).
+const UploadDir = "upload"
+
+// acceptsUploads says whether a Folder may take the upload flag.
+//
+// Only a local Folder can be written to. And a Folder whose excludes hide
+// upload/ would take every upload and index none of them, which is refused
+// here, while the admin is looking at the form, instead of discovered later
+// as photos that never appear.
+func acceptsUploads(typ string, excludes []string) error {
+	if typ != TypeLocal {
+		return invalidf("only a folder on this server can receive uploads")
+	}
+	match, err := ExcludeMatcher(excludes)
+	if err != nil || match == nil {
+		return err
+	}
+	// A sample date stands for all of them: a pattern written against one
+	// particular year is the admin's to own, but one that hides the whole
+	// tree, or every day directory, is caught here.
+	for _, dir := range []string{UploadDir, UploadDir + "/2026", UploadDir + "/2026/05", UploadDir + "/2026/05/04"} {
+		if pattern := match(dir); pattern != "" {
+			return invalidf("the exclude %q hides %s/, so uploads would never be indexed", pattern, UploadDir)
+		}
+	}
+	return nil
+}
+
+// UploadFolder is the Folder readers upload into: its id, which prefixes
+// every key under it, and its root on this machine. db.ErrNotFound means no
+// Folder takes uploads, which is how uploads are off.
+func (r *Registry) UploadFolder(ctx context.Context) (string, string, error) {
+	srcs, err := r.Repo.ListSources(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	for _, src := range srcs {
+		if !src.AcceptUploads || src.Type != TypeLocal {
+			continue
+		}
+		root, err := normalizeLocal(src.Location, r.Roots)
+		if err != nil {
+			return "", "", err
+		}
+		return src.Key, root, nil
+	}
+	return "", "", db.ErrNotFound
 }
 
 var errProbeDone = errors.New("probe done")

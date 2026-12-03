@@ -29,7 +29,10 @@ type API struct {
 	Index       *index.Coordinator
 	Sources     SourceAdmin
 	Rescan      Rescanner
-	IsAdmin     func(email string) bool
+	// Uploads is nil when the server was built without them; the route then
+	// says uploads are off (ADR 0033).
+	Uploads Uploader
+	IsAdmin func(email string) bool
 	// SourceRoots are the directories a local Source may sit under
 	// (library.roots in the configuration file). The admin UI shows the root
 	// as a fixed prefix on the folder form, so a path outside it is
@@ -66,6 +69,9 @@ func (a *API) Routes(r chi.Router) {
 	r.Post("/index", a.startIndex)
 	r.Post("/index/stop", a.stopIndex)
 	r.Get("/index/failures", a.indexFailures)
+	// Every reader may upload, so this is not under /admin (ADR 0033).
+	r.Get("/upload", a.uploadStatus)
+	r.Put("/upload", a.uploadFile)
 	r.Route("/admin", a.adminRoutes)
 	if a.E2E {
 		r.Post("/e2e/reset", a.e2eReset)

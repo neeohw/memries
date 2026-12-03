@@ -10,22 +10,24 @@ import (
 )
 
 const sourceColumns = `key, name, type, location, username, secret,
-	created_at, updated_at, excludes`
+	created_at, updated_at, excludes, accept_uploads`
 
 func scanSource(sc rowScanner) (*Source, error) {
 	var (
 		s                    Source
 		createdAt, updatedAt int64
 		excludes             string
+		acceptUploads        int64
 	)
 	err := sc.Scan(&s.Key, &s.Name, &s.Type, &s.Location, &s.Username, &s.Secret,
-		&createdAt, &updatedAt, &excludes)
+		&createdAt, &updatedAt, &excludes, &acceptUploads)
 	if err != nil {
 		return nil, err
 	}
 	s.CreatedAt = fromMicros(createdAt)
 	s.UpdatedAt = fromMicros(updatedAt)
 	s.Excludes = decodeExcludes(excludes)
+	s.AcceptUploads = acceptUploads != 0
 	return &s, nil
 }
 
@@ -95,27 +97,67 @@ func (s *Store) CreateSource(ctx context.Context, src *Source) error {
 	if src.Key == "" {
 		src.Key = newDocumentKey()
 	}
-	_, err := s.exec(ctx,
-		`INSERT INTO sources (`+compactColumns(sourceColumns)+`)
-		 VALUES (`+placeholders(len(splitColumns(sourceColumns)))+`)`,
-		src.Key, src.Name, src.Type, src.Location, src.Username, src.Secret,
-		micros(src.CreatedAt), micros(src.UpdatedAt), encodeExcludes(src.Excludes))
-	return err
+	return s.tx(ctx, func(t *sql.Tx) error {
+		if _, err := t.ExecContext(ctx, s.rebind(
+			`INSERT INTO sources (`+compactColumns(sourceColumns)+`)
+			 VALUES (`+placeholders(len(splitColumns(sourceColumns)))+`)`),
+			src.Key, src.Name, src.Type, src.Location, src.Username, src.Secret,
+			micros(src.CreatedAt), micros(src.UpdatedAt), encodeExcludes(src.Excludes),
+			boolInt(src.AcceptUploads)); err != nil {
+			return err
+		}
+		return s.keepOneUploadFolder(ctx, t, src)
+	})
 }
 
 func (s *Store) ReplaceSource(ctx context.Context, src *Source) error {
-	res, err := s.exec(ctx, `
-		UPDATE sources SET
-		  name = ?, type = ?, location = ?, username = ?, secret = ?,
-		  created_at = ?, updated_at = ?, excludes = ?
-		WHERE key = ?`,
-		src.Name, src.Type, src.Location, src.Username, src.Secret,
-		micros(src.CreatedAt), micros(src.UpdatedAt),
-		encodeExcludes(src.Excludes), src.Key)
-	if err != nil {
-		return err
+	return s.tx(ctx, func(t *sql.Tx) error {
+		res, err := t.ExecContext(ctx, s.rebind(`
+			UPDATE sources SET
+			  name = ?, type = ?, location = ?, username = ?, secret = ?,
+			  created_at = ?, updated_at = ?, excludes = ?, accept_uploads = ?
+			WHERE key = ?`),
+			src.Name, src.Type, src.Location, src.Username, src.Secret,
+			micros(src.CreatedAt), micros(src.UpdatedAt),
+			encodeExcludes(src.Excludes), boolInt(src.AcceptUploads), src.Key)
+		if err != nil {
+			return err
+		}
+		if err := errIfNoRows(res); err != nil {
+			return err
+		}
+		return s.keepOneUploadFolder(ctx, t, src)
+	})
+}
+
+// keepOneUploadFolder clears the flag on every other Folder when src takes
+// it: exactly one Folder receives uploads (ADR 0033), and ticking it on a
+// second one is how an admin moves it.
+func (s *Store) keepOneUploadFolder(ctx context.Context, t *sql.Tx, src *Source) error {
+	if !src.AcceptUploads {
+		return nil
 	}
-	return errIfNoRows(res)
+	_, err := t.ExecContext(ctx, s.rebind(
+		`UPDATE sources SET accept_uploads = 0 WHERE key <> ? AND accept_uploads <> 0`), src.Key)
+	return err
+}
+
+// UploadSource is the Folder that receives uploads, or ErrNotFound when no
+// Folder does — which is how uploads are turned off.
+func (s *Store) UploadSource(ctx context.Context) (*Source, error) {
+	src, err := scanSource(s.queryRow(ctx,
+		`SELECT `+sourceColumns+` FROM sources WHERE accept_uploads <> 0 ORDER BY key LIMIT 1`))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return src, err
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func (s *Store) DeleteSource(ctx context.Context, key string) error {

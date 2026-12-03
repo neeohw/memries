@@ -49,6 +49,17 @@ func TestResolveCaptureTimeUsesBirthWhenExifMissing(t *testing.T) {
 	}
 }
 
+func TestResolveCaptureTimeIgnoresTheBirthOfACopy(t *testing.T) {
+	mtime := time.Date(2019, 7, 2, 18, 0, 0, 0, time.UTC)
+	got := ResolveCaptureTime(exif.Result{}, storage.ObjectInfo{
+		CreatedAt: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC),
+		ModTime:   mtime,
+	})
+	if got.Source != SourceMtime || !got.TakenAt.Equal(mtime) {
+		t.Fatalf("a copy born after its mtime: got %s from %q, want the mtime", got.TakenAt, got.Source)
+	}
+}
+
 func TestResolveCaptureTimeUsesModTimeWhenBirthAndExifMissing(t *testing.T) {
 	mtime := time.Date(2022, 6, 1, 12, 0, 0, 0, time.UTC)
 	got := ResolveCaptureTime(exif.Result{}, storage.ObjectInfo{ModTime: mtime})

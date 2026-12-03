@@ -25,6 +25,7 @@ import (
 	"github.com/memries/memries/internal/sources"
 	"github.com/memries/memries/internal/storage"
 	"github.com/memries/memries/internal/thumb"
+	"github.com/memries/memries/internal/upload"
 	"github.com/memries/memries/internal/video"
 )
 
@@ -123,6 +124,9 @@ func main() {
 		Index:       coord,
 		Sources:     reg,
 		Rescan:      coord,
+		// An upload is indexed by the same child a scan uses: the server
+		// never decodes an image itself (ADR 0004, ADR 0033).
+		Uploads:     &upload.Service{Folders: reg, Catalog: dbc, Indexer: runner, Log: log},
 		SourceRoots: cfg.Library.Roots,
 		IsAdmin:     cfg.IsAdmin,
 		E2E:         cfg.Server.E2E,
@@ -133,12 +137,14 @@ func main() {
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	// Every request is bounded at 30s, except a folder dry run. That one
-	// walks a filesystem an admin typed — minutes of round trips on a
-	// network share — and carries its own longer bound, answering with the
-	// partial tree it has when the bound fires (ADR 0027). Capping it here
-	// would replace that answer with a 504.
-	r.Use(exceptDryRun(middleware.Timeout(30 * time.Second)))
+	// Every request is bounded at 30s, except a folder dry run and an
+	// upload. A dry run walks a filesystem an admin typed — minutes of round
+	// trips on a network share — and carries its own longer bound, answering
+	// with the partial tree it has when the bound fires (ADR 0027). An upload
+	// is bounded by its size: up to two gigabytes over whatever link the
+	// reader has, then the indexer (ADR 0033). Capping either here would
+	// replace its answer with a 504.
+	r.Use(exceptLongRequests(middleware.Timeout(30 * time.Second)))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{cfg.Server.PublicURL, "http://localhost:5173"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
@@ -194,14 +200,15 @@ func loopbackOnly(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// exceptDryRun applies mw to every request but a folder dry run, which bounds
-// itself (api.IsDryRun). The request context is otherwise untouched, so a dry
-// run is still cancelled when the admin navigates away mid-walk.
-func exceptDryRun(mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+// exceptLongRequests applies mw to every request but a folder dry run, which
+// bounds itself (api.IsDryRun), and an upload (api.IsUpload). The request
+// context is otherwise untouched, so either is still cancelled when the
+// browser goes away.
+func exceptLongRequests(mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		bounded := mw(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if api.IsDryRun(r) {
+			if api.IsDryRun(r) || api.IsUpload(r) {
 				next.ServeHTTP(w, r)
 				return
 			}

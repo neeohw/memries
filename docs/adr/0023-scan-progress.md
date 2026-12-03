@@ -63,11 +63,8 @@ in it always describes the most recent attempt. That bounds it without a
 retention policy, and lets `path` be the primary key — a file fails at most
 once in a run.
 
-It is a **new migration file** rather than an edit to `0001_init.sql`. Additive,
-so it applies to an existing catalog without a backfill and without the
-delete-and-reindex that editing the schema in place costs
-([0020](0020-server-wide-library.md)) — nobody should reindex 11,000 photos to
-gain an empty table.
+It is a **new migration file**, as every schema change is
+([0014](0014-pluggable-sql-store.md)).
 
 Two caps, because a run that cannot read anything should not spend the card
 saying so: 200 rows, and 400 characters of each message. Past the first the

@@ -157,9 +157,7 @@ gets a smaller image rather than an error.
 
 ## Consequences
 
-- **`thumb_2048` is a new column**, so an existing catalog needs
-  `make db-clear`. The schema is edited in place while the product is
-  pre-release (ADR 0020).
+- **`thumb_2048` is a column on `photos`**, filled by the indexer.
 - **Disk**: ~400KB per HEIC photo. 12k photos is roughly 5GB, which does not
   fit the 3.0GB free on the box's eMMC — the cache belongs on the 29GB card,
   via `library.cache` ([0028](0028-yaml-configuration.md)).

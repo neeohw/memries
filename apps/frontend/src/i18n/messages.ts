@@ -164,6 +164,37 @@ export const en = {
     // (ADR 0024) — server configuration itself lives in memries.yaml.
     open: 'Server settings',
   },
+  upload: {
+    // Every reader may upload; the button is absent until an admin chooses
+    // the folder that receives uploads (ADR 0033).
+    button: 'Upload photos',
+    dropHint: 'Drop photos and videos to add them',
+    panelTitle: 'Uploads',
+    summary: '{done} of {total} added',
+    failedCount: {
+      one: '{count} not added',
+      other: '{count} not added',
+    },
+    close: 'Close',
+    albumNote: 'Everything from this upload is in your “Last upload” album.',
+    state: {
+      queued: 'Waiting',
+      uploading: 'Uploading',
+      indexing: 'Adding to the library',
+      added: 'Added',
+      duplicate: 'Already in the library',
+      failed: 'Not added',
+    },
+    error: {
+      off: 'Uploads are off. An admin can turn them on for one folder.',
+      unsupported: 'Not a photo or video Memries can show.',
+      tooLarge: 'Larger than 2 GB.',
+      noSpace: 'The server is out of space.',
+      unreadable: 'The file could not be read as a photo or video.',
+      network: 'The connection dropped. Try this one again.',
+      failed: 'Something went wrong on the server.',
+    },
+  },
   folders: {
     intro:
       'Photos in these folders appear in the shared library. Originals stay where they are; thumbnails are made once and kept on this server.',
@@ -208,6 +239,10 @@ export const en = {
     hintLocalOutside:
       'This folder is outside {roots}, the only folders this server may read. Saving it will fail until MEMRIES_SOURCE_ROOTS includes it.',
     hintWebdav: 'Nextcloud, ownCloud, Synology, or any WebDAV server.',
+    acceptUploads: 'Receive uploads here',
+    acceptUploadsHelp:
+      'What readers upload is saved in upload/ inside this folder, in a folder per day it was taken: upload/2026/05/04/. One folder receives uploads; ticking this moves it here.',
+    receivesUploads: 'Receives uploads',
     excludeTitle: 'Skip folders',
     excludeTitleNamed: 'Skip folders inside {folder}',
     excludeHelp:
