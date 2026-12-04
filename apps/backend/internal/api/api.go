@@ -72,6 +72,10 @@ func (a *API) Routes(r chi.Router) {
 	// Every reader may upload, so this is not under /admin (ADR 0033).
 	r.Get("/upload", a.uploadStatus)
 	r.Put("/upload", a.uploadFile)
+	r.Post("/uploads", a.beginUpload)
+	r.Get("/uploads/{id}", a.uploadProgress)
+	r.Patch("/uploads/{id}", a.appendUpload)
+	r.Delete("/uploads/{id}", a.cancelUpload)
 	r.Route("/admin", a.adminRoutes)
 	if a.E2E {
 		r.Post("/e2e/reset", a.e2eReset)

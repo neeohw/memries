@@ -1,7 +1,7 @@
 # ADR 0033 — Photo upload
 
 - Status: accepted
-- Date: 2026-12-01 (built 2026-12-02)
+- Date: 2026-12-01 (built 2026-12-02, resumable 2026-12-04)
 - Amends: [0004](0004-cursor-paginated-photos.md) (indexing is admin-only and
   never automatic), [0005](0005-capture-time-stable-identity.md) (birth time of
   a copy), [0013](0013-admin-managed-sources.md) (a Source is read in place),
@@ -86,23 +86,52 @@ Upload is allowed. In `none` anybody who can reach the port may then write
 files to the library disk; ticking `accept_uploads` is the decision to allow
 that.
 
-### Writing
+### Writing: begun once, sent in chunks
 
-`PUT /api/upload?name=…&size=…&modified=…&session=…`, the file as the raw body
-(`api/upload.go`, `internal/upload`):
+A phone browser freezes a tab it has put in the background and kills it
+when memory runs short. Over plain HTTP, which is how the box is reached,
+nothing keeps an upload alive behind the browser's back: wake lock, service
+workers and Background Fetch all need a secure context. So an upload is
+built to be **interrupted and continued** rather than to survive:
 
-1. Stream to `upload/.incoming/<random>.part` under the Folder, hashing and
-   keeping the first bytes. Inside the Folder so the final rename never
-   crosses a filesystem; named `.part`, which is not media, so a scan walking
-   past indexes nothing in it. Exactly `size` bytes must arrive.
-2. The first bytes must be what the extension claims — JPEG, PNG, GIF, WebP,
+| Request | Does |
+| --- | --- |
+| `POST /api/uploads` `{name, size, modified, session}` | Every check that needs no bytes; starts the session's Album; 201 `{id, offset: 0, size}` |
+| `PATCH /api/uploads/{id}?offset=…&length=…` | Appends one chunk at `offset`; 200 `{id, offset, size}`, or the finished file's answer on the last byte |
+| `GET /api/uploads/{id}` | How far it got: `{id, offset, size}` |
+| `DELETE /api/uploads/{id}` | Drops it and what it received |
+
+The server side (`internal/upload/resumable.go`):
+
+1. The bytes so far are `upload/.incoming/<id>.part` under the Folder —
+   inside it, so the final rename never crosses a filesystem; named `.part`,
+   not media, so a scan walking past indexes nothing. Beside it, `<id>.json`
+   records who is sending what, the length received, the first bytes, and
+   the SHA-256 **state** after them. Finishing never reads the file again,
+   and a restarted server picks an upload up where it was.
+2. A chunk is appended only at the offset the record holds; any other is 409
+   with the right one. Whatever part of a chunk arrives is kept, even when
+   the connection drops in the middle of it. A crash between writing and
+   saving the record leaves bytes the hash has not seen; they are cut back
+   before the next append.
+3. One lock per upload id, so two requests for the same upload cannot both
+   write; uploads do not wait on each other. An id is 32 lowercase hex
+   characters or it is not looked up; another reader's id is 404, like one
+   that does not exist.
+4. An upload nobody has added to for 48 hours is removed, when the next one
+   begins.
+
+On the last byte the file is finished:
+
+1. Its first bytes must be what the extension claims — JPEG, PNG, GIF, WebP,
    an ISO-BMFF `ftyp` for HEIC/HEIF, a QuickTime or MP4 box, WebM's EBML
    header (`upload.MatchesExtension`).
-3. A hash already live in `photos`: nothing is placed, the existing photo
-   joins the Album, and the answer is 409 with that photo.
-4. Resolve the capture day, stamp the mtime, fsync, rename into
+2. A hash already live in `photos`: nothing is placed, the existing photo
+   joins the Album, and the answer is 200 with that photo and
+   `duplicate: true`.
+3. Resolve the capture day, stamp the mtime, fsync, rename into
    `upload/YYYY/MM/DD/` — one atomic appearance.
-5. Index that one file with `memries-indexer --file <key>`: the per-file path,
+4. Index that one file with `memries-indexer --file <key>`: the per-file path,
    no walk, no prune, the last run's failure list untouched
    (`index.Indexer.IndexKeys`). One child at a time; keys that arrive while
    one runs go to the next together. If the file then has no row it is
@@ -110,36 +139,56 @@ that.
    in the library failing every scan. Two copies of the same bytes uploaded
    at once end as one photo and one duplicate.
 
-The request outlives the server's 30-second timeout, like a dry run
+`PUT /api/upload?name=…&size=…&modified=…&session=…`, the whole file as the
+body, is the same thing in one request — begin, one append, cancel on
+failure — for a script or a client that cannot resume. Chunks and the
+one-shot upload outlive the server's 30-second timeout, like a dry run
 (`api.IsUpload`).
+
+The browser (`lib/upload.ts`, `hooks/useUploads.tsx`):
+
+- 4 MiB chunks, three files at once. No answer, or a proxy's 502/504 while
+  the box restarts, is a **pause**: the row says so, and it tries again after
+  a growing wait of up to 30 seconds — or as soon as the tab is back in front
+  or the network returns. Then it sends from the offset the server reports.
+  Only a refusal that asking again will not change ends a file.
+- An upload's id, session, name, size and modification time are kept in
+  `localStorage` from the moment it begins. A File cannot be kept: copying a
+  two-gigabyte video into browser storage to outlive a killed tab would cost
+  the phone the space twice. So the next visit lists what was cut off as
+  *interrupted*, and picking the same file again — matched on name, size and
+  modification time — continues it from where the server got to.
+- Each row can be stopped, which cancels it on the server too.
 
 ### Transport and limits
 
-One PUT per file, three in flight, 2GiB per file, refused when free space is
-under twice the file size. `size` travels in the query as well as in
-Content-Length because Apache forwards request bodies chunked and the length
-is gone by the time the server sees it. nginx in the package already passes
-bodies unbuffered and unbounded; Apache's `LimitRequestBody` is lifted for
-`/api/upload`; Caddy has no limit. Per-file progress and a per-file error
-list, no resume.
+2GiB per file, refused at begin when free space is under twice the file
+size. `size` and `length` travel in the request as well as in Content-Length
+because Apache forwards request bodies chunked and the length is gone by the
+time the server sees it. nginx in the package already passes bodies
+unbuffered and unbounded; Apache's `LimitRequestBody` is lifted for
+`/api/upload`; Caddy has no limit.
 
-| Refusal | Status |
+| Answer | Status |
 | --- | --- |
+| Added | 201, with the photo and its path |
+| Already in the library | 200, with the photo and `duplicate: true` |
+| Chunk at the wrong offset | 409, with the offset to send from |
+| No such upload (finished, cancelled, expired, someone else's) | 404 |
 | No Folder accepts uploads | 503 |
-| Missing session, bad name, short body | 400 |
+| Missing session, bad name, short body, chunk past the end | 400 |
 | Not media, or bytes that disagree with the extension | 415 |
 | No length | 411 |
 | Over 2GiB | 413 |
 | Free space under twice the file | 507 |
 | Written, but the indexer could not read it | 422 |
-| Already in the library | 409, with the photo |
 
 ### The affordance
 
 An upload button beside the theme toggle, in the side rail and the phone
 header, and drag-and-drop anywhere in the app, both only while a Folder
-accepts uploads. A panel in the corner lists each file with its progress and
-its outcome, and stays until closed. English and Dutch copy
+accepts uploads. A panel in the corner lists each file with its progress, a
+pause or its outcome, and stays until closed. English and Dutch copy
 ([0021](0021-interface-languages.md)). Upload belongs to every reader, so it
 is not behind the gear ([0024](0024-admin-area.md)).
 
