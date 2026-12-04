@@ -9,8 +9,6 @@ package upload
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -122,6 +120,8 @@ type Service struct {
 	// uploads of IMG_0001.jpg for the same day cannot pick the same name.
 	place sync.Mutex
 	queue batcher
+	// locks holds one mutex per upload id (resumable.go).
+	locks sync.Map
 }
 
 // Enabled reports whether a Folder accepts uploads.
@@ -137,61 +137,43 @@ func (s *Service) log() *slog.Logger {
 	return slog.Default()
 }
 
-// Upload writes one file into the library and indexes it.
+// Upload writes one whole file into the library and indexes it: Begin and
+// one Append of the whole body. For a client that cannot resume, or a
+// script.
 func (s *Service) Upload(ctx context.Context, req Request) (Result, error) {
-	id, root, err := s.Folders.UploadFolder(ctx)
-	if errors.Is(err, db.ErrNotFound) {
-		return Result{}, ErrOff
-	}
+	p, err := s.Begin(ctx, req)
 	if err != nil {
 		return Result{}, err
 	}
-	name, err := CleanName(req.Name)
+	_, res, err := s.Append(ctx, req.Owner, p.ID, 0, req.Body, req.Size)
 	if err != nil {
+		// Nothing resumes a one-shot upload, so what arrived goes now
+		// rather than when it expires.
+		_ = s.Cancel(ctx, req.Owner, p.ID)
 		return Result{}, err
 	}
-	if strings.TrimSpace(req.Session) == "" {
-		return Result{}, fmt.Errorf("%w: no upload session", ErrBadRequest)
+	if res == nil {
+		_ = s.Cancel(ctx, req.Owner, p.ID)
+		return Result{}, ErrIncomplete
 	}
-	switch {
-	case req.Size < 0:
-		return Result{}, ErrLengthRequired
-	case req.Size > MaxBytes:
-		return Result{}, ErrTooLarge
-	}
+	return *res, nil
+}
 
-	incoming := filepath.Join(root, sources.UploadDir, incomingDir)
-	if err := os.MkdirAll(incoming, 0o755); err != nil {
-		return Result{}, err
-	}
-	// Twice the file: the copy being written, and room left for the
-	// thumbnails and for whatever else this disk is doing.
-	free := s.FreeSpace
-	if free == nil {
-		free = freeSpace
-	}
-	if avail, err := free(incoming); err == nil && avail < uint64(2*req.Size) {
-		return Result{}, ErrNoSpace
-	}
-
-	// The first request of a session empties the reader's Last upload
-	// Album, whatever becomes of this file.
-	album, err := s.Catalog.StartUploadSession(ctx, req.Owner, req.Session)
-	if err != nil {
-		return Result{}, err
-	}
-
-	tmp, hash, err := receive(incoming, name, req)
-	if err != nil {
-		return Result{}, err
-	}
+// finish files a complete upload: refuse it, recognise it as a duplicate,
+// or place it under upload/YYYY/MM/DD/, index it and add it to the Album.
+// tmp is removed on every path that does not place it.
+func (s *Service) finish(ctx context.Context, m *pending, tmp, hash string) (Result, error) {
 	placed := false
 	defer func() {
 		if !placed {
 			_ = os.Remove(tmp)
 		}
 	}()
+	name, album := m.Name, m.Album
 
+	if !MatchesExtension(name, m.Head) {
+		return Result{}, fmt.Errorf("%w: %s does not start like a %s file", ErrUnsupported, name, path.Ext(name))
+	}
 	if existing, err := s.Catalog.GetPhotoByHash(ctx, hash); err == nil && existing.DeletedAt == nil {
 		if err := s.Catalog.AddToUploadAlbum(ctx, album, existing.Key); err != nil {
 			return Result{}, err
@@ -201,7 +183,7 @@ func (s *Service) Upload(ctx context.Context, req Request) (Result, error) {
 		return Result{}, err
 	}
 
-	modified := req.Modified
+	modified := m.Modified
 	if modified.IsZero() {
 		modified = time.Now()
 	}
@@ -211,13 +193,16 @@ func (s *Service) Upload(ctx context.Context, req Request) (Result, error) {
 	if err := os.Chtimes(tmp, modified, modified); err != nil {
 		return Result{}, err
 	}
+	if err := syncFile(tmp); err != nil {
+		return Result{}, err
+	}
 
 	day := capture.TakenAtLocal
 	if len(day) < 10 {
 		return Result{}, fmt.Errorf("no capture date for %s", name)
 	}
 	rel := path.Join(sources.UploadDir, day[0:4], day[5:7], day[8:10])
-	dir := filepath.Join(root, filepath.FromSlash(rel))
+	dir := filepath.Join(m.Root, filepath.FromSlash(rel))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Result{}, err
 	}
@@ -227,7 +212,7 @@ func (s *Service) Upload(ctx context.Context, req Request) (Result, error) {
 	}
 	placed = true
 	rel = path.Join(rel, filepath.Base(final))
-	key := id + "/" + rel
+	key := m.Folder + "/" + rel
 
 	ixErr := s.queue.index(s.Indexer, key)
 	p, err := s.Catalog.GetPhotoByPath(ctx, key)
@@ -247,47 +232,20 @@ func (s *Service) Upload(ctx context.Context, req Request) (Result, error) {
 	if err := s.Catalog.AddToUploadAlbum(ctx, album, p.Key); err != nil {
 		return Result{}, err
 	}
-	s.log().Info("uploaded", "key", key, "photo", p.Key, "owner", req.Owner)
+	s.log().Info("uploaded", "key", key, "photo", p.Key, "owner", m.Owner)
 	return Result{Photo: p.Key, Path: rel, TakenAtLocal: p.TakenAtLocal}, nil
 }
 
-// receive streams the body into a temporary file, hashing as it goes, and
-// checks the first bytes against the extension. The file is synced before it
-// is handed back, so the rename that follows publishes a complete file.
-func receive(dir, name string, req Request) (string, string, error) {
-	f, err := os.CreateTemp(dir, "*.part")
+func syncFile(name string) error {
+	f, err := os.OpenFile(name, os.O_RDWR, 0)
 	if err != nil {
-		return "", "", err
-	}
-	tmp := f.Name()
-	fail := func(err error) (string, string, error) {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return "", "", err
-	}
-	h := sha256.New()
-	head := &headWriter{limit: 64}
-	n, err := io.Copy(io.MultiWriter(f, h, head), io.LimitReader(req.Body, req.Size+1))
-	if err != nil {
-		return fail(fmt.Errorf("%w: %v", ErrIncomplete, err))
-	}
-	switch {
-	case n > req.Size:
-		return fail(fmt.Errorf("%w: body is longer than its Content-Length", ErrBadRequest))
-	case n < req.Size:
-		return fail(ErrIncomplete)
-	}
-	if !MatchesExtension(name, head.buf) {
-		return fail(fmt.Errorf("%w: %s does not start like a %s file", ErrUnsupported, name, path.Ext(name)))
+		return err
 	}
 	if err := f.Sync(); err != nil {
-		return fail(err)
+		_ = f.Close()
+		return err
 	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return "", "", err
-	}
-	return tmp, hex.EncodeToString(h.Sum(nil)), nil
+	return f.Close()
 }
 
 // captureTime resolves the day a file is filed under the way the indexer
@@ -413,22 +371,6 @@ func MatchesExtension(name string, head []byte) bool {
 		return bytes.HasPrefix(head, []byte{0x1A, 0x45, 0xDF, 0xA3})
 	}
 	return false
-}
-
-// headWriter keeps the first bytes written to it.
-type headWriter struct {
-	limit int
-	buf   []byte
-}
-
-func (h *headWriter) Write(p []byte) (int, error) {
-	if room := h.limit - len(h.buf); room > 0 {
-		if len(p) < room {
-			room = len(p)
-		}
-		h.buf = append(h.buf, p[:room]...)
-	}
-	return len(p), nil
 }
 
 // batcher runs one indexer child at a time and hands it every key that
