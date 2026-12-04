@@ -39,7 +39,9 @@ func TestParseProbePrefersTheCreationDateWithAnOffset(t *testing.T) {
 	if got := info.TakenAt.Format("2006-01-02T15:04:05Z"); got != "2026-06-18T17:09:27Z" {
 		t.Errorf("TakenAt = %s", got)
 	}
-	if info.Codec != "hevc" || info.Width != 1920 || info.Height != 1080 {
+	// Stored landscape with a quarter turn: it plays portrait, so that is
+	// the shape the catalog records.
+	if info.Codec != "hevc" || info.Width != 1080 || info.Height != 1920 {
 		t.Errorf("stream = %+v", info)
 	}
 	if info.DurationMS != 2533 {

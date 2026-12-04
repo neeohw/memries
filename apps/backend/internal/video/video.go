@@ -45,6 +45,7 @@ type Info struct {
 	Codec      string
 	// Rotation is the display matrix in degrees, already applied by ffmpeg
 	// when it writes the poster, and by browsers when they play the file.
+	// Width and Height already have it applied.
 	Rotation int
 	// TakenAtLocal is the wall clock where it was shot ("2006-01-02T15:04:05"),
 	// TZOffset its UTC offset in seconds, TakenAt the instant.
@@ -150,6 +151,13 @@ func parseProbe(raw []byte) (Info, error) {
 				// catalog only ever reads this to explain the poster's shape.
 				info.Rotation = ((int(*sd.Rotation) % 360) + 360) % 360
 			}
+		}
+		// Width and Height are the clip as it plays, which is how a photo's
+		// are recorded too: a phone's portrait clip is stored landscape with
+		// a quarter turn, and the viewer sizes the player from these before
+		// the file has loaded.
+		if info.Rotation == 90 || info.Rotation == 270 {
+			info.Width, info.Height = info.Height, info.Width
 		}
 		if info.DurationMS == 0 {
 			info.DurationMS = millis(s.Duration)

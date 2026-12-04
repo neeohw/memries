@@ -29,7 +29,19 @@ function start(el: HTMLVideoElement): Promise<void> {
   }
 }
 
-export function VideoStage({ photo, className }: { photo: Photo; className?: string }) {
+export function VideoStage({
+  photo,
+  box,
+  className,
+}: {
+  photo: Photo;
+  /** The size the clip will play at, from its catalog dimensions. Given to
+   * the element before it has loaded a byte, so the poster fills the player
+   * instead of sitting at the browser's default 300×150 until the metadata
+   * arrives and the element jumps to the clip's size. */
+  box?: { width: number; height: number } | null;
+  className?: string;
+}) {
   const { t } = useI18n();
   const ref = useRef<HTMLVideoElement>(null);
   const [mutedByPolicy, setMutedByPolicy] = useState(false);
@@ -39,9 +51,14 @@ export function VideoStage({ photo, className }: { photo: Photo; className?: str
   // the new clip never paints behind the old one's error for a frame — the
   // same shape PhotoCard uses to forget a loaded image.
   const [seenId, setSeenId] = useState(photo.id);
+  // Once the clip says its own size the browser lays it out from that, and
+  // the catalog's guess steps aside: a clip indexed before portrait clips
+  // were recorded turned still has its dimensions the wrong way round.
+  const [sized, setSized] = useState(false);
   if (seenId !== photo.id) {
     setSeenId(photo.id);
     setFailed(false);
+    setSized(false);
   }
 
   // Starting playback is talking to the element, not React state, which is
@@ -111,6 +128,8 @@ export function VideoStage({ photo, className }: { photo: Photo; className?: str
         // download up front (ADR 0029).
         preload="auto"
         onError={() => setFailed(true)}
+        onLoadedMetadata={() => setSized(true)}
+        style={box && !sized ? { width: `${box.width}px`, height: `${box.height}px` } : undefined}
         // The viewer navigates on a drag, and dragging a scrubber is not a
         // swipe to the next photo.
         onPointerDown={(event) => event.stopPropagation()}
