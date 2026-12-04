@@ -566,7 +566,7 @@ export function PhotoViewer({
                 {peek(prevPhoto, 'prev')}
                 <div className="absolute inset-0 flex items-center justify-center">
                   {photo.kind === 'video' ? (
-                    <VideoStage photo={photo} />
+                    <VideoStage photo={photo} box={viewerImageBox(photo, stageBox)} />
                   ) : (
                     <img
                       key={photo.id}

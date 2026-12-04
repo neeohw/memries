@@ -24,6 +24,15 @@ describe('VideoStage', () => {
     expect(video).toHaveAttribute('controls');
   });
 
+  it('is the player’s size before the clip loads, and the clip’s own after', () => {
+    const { container } = render(<VideoStage photo={clip} box={{ width: 640, height: 360 }} />);
+    const video = container.querySelector('video') as HTMLVideoElement;
+    expect(video.style.width).toBe('640px');
+    expect(video.style.height).toBe('360px');
+    fireEvent.loadedMetadata(video);
+    expect(video.style.width).toBe('');
+  });
+
   /**
    * jsdom lays nothing out, so this guards the two classes that have to travel
    * together rather than the geometry they produce. The clip is capped at
