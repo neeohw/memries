@@ -291,6 +291,54 @@ export const nl: Messages = {
     en: 'English',
     nl: 'Nederlands',
   },
+  edit: {
+    editDate: 'Datum wijzigen',
+    dateTitle: 'Wanneer is dit genomen?',
+    dateHelp:
+      'Wordt in het bestand zelf geschreven, zodat het ook na een nieuwe scan klopt. De klok is die van de tijdlijn.',
+    dateLabel: 'Datum en tijd',
+    save: 'Opslaan',
+    saving: 'Opslaan…',
+    cancel: 'Annuleren',
+    delete: 'Verwijderen',
+    deleteTitle: {
+      one: 'Deze foto verwijderen?',
+      other: '{count} foto’s verwijderen?',
+    },
+    deleteTitleVideo: {
+      one: 'Deze video verwijderen?',
+      other: '{count} video’s verwijderen?',
+    },
+    deleteTitleMixed: {
+      one: 'Dit item verwijderen?',
+      other: '{count} foto’s en video’s verwijderen?',
+    },
+    deleteBody:
+      'Hij verdwijnt voor iedereen uit de bibliotheek. Je kunt hem {days} dagen lang terugzetten via Verwijderde items; daarna wordt hij van de schijf gewist.',
+    deleting: 'Verwijderen…',
+    refused: {
+      one: '{count} kon niet worden verwijderd: de map is van hieruit niet beschrijfbaar.',
+      other: '{count} konden niet worden verwijderd: de map is van hieruit niet beschrijfbaar.',
+    },
+    failed: 'Dat lukte niet: {message}',
+  },
+  trash: {
+    heading: 'Verwijderde items',
+    intro:
+      'Verwijderde foto’s blijven hier {days} dagen staan en worden daarna van de schijf gewist.',
+    empty: 'Niets verwijderd.',
+    loadError: 'De verwijderde items konden niet worden geladen.',
+    restore: 'Terugzetten',
+    restoring: 'Terugzetten…',
+    purge: 'Nu verwijderen',
+    purgeConfirm: 'Definitief verwijderen',
+    purgeQuestion: 'Dit wist het bestand van de schijf. Dat kan niet ongedaan worden gemaakt.',
+    expires: {
+      one: 'Gewist over {count} dag',
+      other: 'Gewist over {count} dagen',
+    },
+    expiresToday: 'Wordt vandaag gewist',
+  },
   errors: {
     generic: 'Er ging iets mis.',
   },

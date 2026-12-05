@@ -6,6 +6,7 @@ import {
   orderedSelection,
   selectRange,
   selectionIsAllFavorited,
+  selectionKind,
   selectionLabel,
   toggleSelection,
 } from './selection';
@@ -107,5 +108,18 @@ describe('isSelected and selectionLabel', () => {
   it('labels the count', () => {
     expect(selectionLabel(1)).toBe('1 selected');
     expect(selectionLabel(12)).toBe('12 selected');
+  });
+});
+
+describe('selectionKind', () => {
+  const items = [
+    { id: 'p', kind: 'photo' as const },
+    { id: 'v', kind: 'video' as const },
+    { id: 'w', kind: 'video' as const },
+  ];
+  it('is the one kind chosen, or mixed', () => {
+    expect(selectionKind(new Set(['p']), items)).toBe('photo');
+    expect(selectionKind(new Set(['v', 'w']), items)).toBe('video');
+    expect(selectionKind(new Set(['p', 'v']), items)).toBe('mixed');
   });
 });

@@ -21,6 +21,8 @@ import {
   CloseIcon,
   HeartIcon,
   NewTabIcon,
+  TodayIcon,
+  TrashIcon,
 } from './icons';
 import { PhotoActionsMenu } from './PhotoActionsMenu';
 
@@ -36,6 +38,8 @@ export function PhotoViewer({
   albums,
   onAddToAlbum,
   showPosition = false,
+  onEditDate,
+  onDelete,
 }: {
   photos: Photo[];
   activeId: string;
@@ -57,6 +61,10 @@ export function PhotoViewer({
    * chrome between the photo and the bottom of the screen.
    */
   showPosition?: boolean;
+  /** An admin's: correct the date in the file (ADR 0035). Absent for a reader. */
+  onEditDate?: (photo: Photo) => void;
+  /** An admin's: move the file to the deleted items (ADR 0035). */
+  onDelete?: (photo: Photo) => void;
 }) {
   const reducedMotion = usePrefersReducedMotion();
   const { t, intl } = useI18n();
@@ -186,6 +194,9 @@ export function PhotoViewer({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // A dialog over the viewer owns its keys: arrows move the cursor in a
+      // date field there, and F is a letter (ADR 0035).
+      if (event.target instanceof Element && event.target.closest('[data-edit-dialog]')) return;
       if (event.key === 'Escape') {
         if (albumPickerOpen) setAlbumPickerOpen(false);
         else close();
@@ -466,6 +477,28 @@ export function PhotoViewer({
               >
                 <NewTabIcon className="h-5 w-5" />
               </a>
+              {onEditDate && (
+                <button
+                  type="button"
+                  onClick={() => onEditDate(photo)}
+                  className="grid h-11 w-11 min-h-11 min-w-11 place-items-center rounded-full bg-white/10 transition duration-200 hover:bg-white/20 active:scale-95"
+                  aria-label={t('edit.editDate')}
+                  title={t('edit.editDate')}
+                >
+                  <TodayIcon className="h-5 w-5" />
+                </button>
+              )}
+              {onDelete && (
+                <button
+                  type="button"
+                  onClick={() => onDelete(photo)}
+                  className="grid h-11 w-11 min-h-11 min-w-11 place-items-center rounded-full bg-white/10 transition duration-200 hover:bg-white/20 active:scale-95"
+                  aria-label={t('edit.delete')}
+                  title={t('edit.delete')}
+                >
+                  <TrashIcon className="h-5 w-5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setAlbumPickerOpen(true)}

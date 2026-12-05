@@ -146,3 +146,30 @@ func TestLocalWithoutExcludesStatsEverything(t *testing.T) {
 		t.Errorf("a file in the root asked the filter about %v", asked)
 	}
 }
+
+func TestLocalWalkNeverReadsTheTrash(t *testing.T) {
+	root := t.TempDir()
+	for _, p := range []string{"a.jpg", ".memries-trash/b.jpg", "inner/.memries-trash/c.jpg", "inner/d.jpg"} {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := NewLocal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := l.Walk(context.Background(), "", func(o ObjectInfo) error {
+		got = append(got, o.Key)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "a.jpg,inner/d.jpg" {
+		t.Fatalf("walked %v", got)
+	}
+}

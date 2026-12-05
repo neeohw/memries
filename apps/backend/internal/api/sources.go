@@ -43,6 +43,9 @@ func (a *API) adminRoutes(r chi.Router) {
 	// and one of a folder being edited needs it to recover a stored password.
 	r.Post("/sources/preview", a.previewSource)
 	r.Post("/sources/{id}/preview", a.previewSource)
+	if a.Edits != nil {
+		a.editRoutes(r)
+	}
 }
 
 // IsDryRun reports whether a request is a folder dry run, the one route that

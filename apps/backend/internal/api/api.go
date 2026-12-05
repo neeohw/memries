@@ -32,6 +32,8 @@ type API struct {
 	// Uploads is nil when the server was built without them; the route then
 	// says uploads are off (ADR 0033).
 	Uploads Uploader
+	// Edits deletes, restores and re-dates photos for an admin (ADR 0035).
+	Edits   Editor
 	IsAdmin func(email string) bool
 	// SourceRoots are the directories a local Source may sit under
 	// (library.roots in the configuration file). The admin UI shows the root

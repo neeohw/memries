@@ -3,7 +3,7 @@ Version: {{VERSION}}
 Section: web
 Priority: optional
 Architecture: {{ARCH}}
-Depends: libvips42t64, ffmpeg, passwd, systemd
+Depends: libvips42t64, ffmpeg, libimage-exiftool-perl, passwd, systemd
 Recommends: nginx | apache2
 Maintainer: Memries <memries@localhost>
 Installed-Size: {{SIZE}}

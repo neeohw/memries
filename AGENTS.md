@@ -28,6 +28,7 @@ In scope:
 
 - Video: indexed, poster frame, played as-is, nothing transcoded ([0029](docs/adr/0029-video.md))
 - Upload by any reader into the one Folder flagged `accept_uploads` ([0033](docs/adr/0033-photo-upload.md))
+- Admin corrects a capture date (written into the file) and deletes photos to a 60-day trash ([0035](docs/adr/0035-admin-edits-date-and-deletes.md))
 
 Out of scope unless the user asks: S3 storage, WebSockets, sharing graph, Piwigo import.
 

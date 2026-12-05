@@ -24,6 +24,10 @@ type Storage interface {
 	Walk(ctx context.Context, prefix string, fn func(ObjectInfo) error) error
 }
 
+// TrashDir is the directory at a local Folder's root that deleted items are
+// moved to. No walk reads it (ADR 0035).
+const TrashDir = ".memries-trash"
+
 // SkipDirFunc reports whether a directory should be left unread.
 //
 // It takes the path relative to the backend's root, with no leading or

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -22,6 +23,7 @@ import (
 	"github.com/memries/memries/internal/config"
 	"github.com/memries/memries/internal/db"
 	"github.com/memries/memries/internal/index"
+	"github.com/memries/memries/internal/library"
 	"github.com/memries/memries/internal/sources"
 	"github.com/memries/memries/internal/storage"
 	"github.com/memries/memries/internal/thumb"
@@ -116,6 +118,19 @@ func main() {
 		log.Error("index reconcile", "err", err)
 		os.Exit(1)
 	}
+	uploads := &upload.Service{Folders: reg, Catalog: dbc, Indexer: runner, Log: log}
+	// Deleting, restoring and re-dating write originals, then index the one
+	// file through the queue uploads use (ADR 0035).
+	exiftool, err := exec.LookPath("exiftool")
+	if err != nil {
+		log.Warn("dates cannot be corrected without exiftool", "err", err)
+		exiftool = ""
+	}
+	edits := &library.Service{
+		Catalog: dbc, Files: reg, Index: uploads.IndexFile,
+		ThumbRoot: tg.Root(), Exiftool: exiftool, Log: log,
+	}
+	go edits.RunJanitor(ctx)
 	apiH := &api.API{
 		DB:          dbc,
 		Store:       store,
@@ -126,7 +141,8 @@ func main() {
 		Rescan:      coord,
 		// An upload is indexed by the same child a scan uses: the server
 		// never decodes an image itself (ADR 0004, ADR 0033).
-		Uploads:     &upload.Service{Folders: reg, Catalog: dbc, Indexer: runner, Log: log},
+		Uploads:     uploads,
+		Edits:       edits,
 		SourceRoots: cfg.Library.Roots,
 		IsAdmin:     cfg.IsAdmin,
 		E2E:         cfg.Server.E2E,
@@ -208,7 +224,7 @@ func exceptLongRequests(mw func(http.Handler) http.Handler) func(http.Handler) h
 	return func(next http.Handler) http.Handler {
 		bounded := mw(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if api.IsDryRun(r) || api.IsUpload(r) {
+			if api.IsDryRun(r) || api.IsUpload(r) || api.IsEdit(r) {
 				next.ServeHTTP(w, r)
 				return
 			}

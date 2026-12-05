@@ -10,7 +10,7 @@ import {
 } from '../lib/scrubberScale';
 import { PhotoSelectionProvider, useSelectionState } from '../hooks/usePhotoSelection';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
-import { selectionIsAllFavorited } from '../lib/selection';
+import { selectionIsAllFavorited, selectionKind, type MediaKind } from '../lib/selection';
 import {
   accumulateZoom,
   canZoomIn,
@@ -108,6 +108,7 @@ export function Timeline({
   albums = [],
   onSelectionFavorite,
   onSelectionAddToAlbum,
+  onSelectionDelete,
   onSelectionCreateAlbum,
 }: {
   photos: Photo[];
@@ -152,6 +153,8 @@ export function Timeline({
   albums?: Album[];
   onSelectionFavorite?: (ids: string[], favorite: boolean) => void;
   onSelectionAddToAlbum?: (ids: string[], albumId: string) => void;
+  /** An admin's; `clear` ends the selection once the delete went through. */
+  onSelectionDelete?: (ids: string[], clear: () => void, kind: MediaKind) => void;
   onSelectionCreateAlbum?: (ids: string[], name: string) => void;
 }) {
   const { t, intl } = useI18n();
@@ -459,6 +462,16 @@ export function Timeline({
             onFavorite={(favorite) => onSelectionFavorite?.(selection.ids, favorite)}
             onAddToAlbum={(albumId) => onSelectionAddToAlbum?.(selection.ids, albumId)}
             onCreateAlbum={(name) => onSelectionCreateAlbum?.(selection.ids, name)}
+            onDelete={
+              onSelectionDelete
+                ? () =>
+                    onSelectionDelete(
+                      selection.ids,
+                      selection.clear,
+                      selectionKind(selection.selected, orderedPhotos),
+                    )
+                : undefined
+            }
           />
         ) : (
           <div className="relative z-20 flex items-center gap-2 px-3 py-2 min-[640px]:px-5">
