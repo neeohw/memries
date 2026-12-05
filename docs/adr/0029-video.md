@@ -61,7 +61,10 @@ row with a thumbnail.
 The frame is taken a second in, not at zero: the first frame of a phone video
 is often the lens still adjusting, or black. A clip shorter than that uses its
 midpoint. ffmpeg applies the display matrix itself, so a portrait clip yields
-a portrait poster without the catalog knowing about rotation.
+a portrait poster. The catalog's width and height are the clip as it plays,
+turned by that same matrix, so the viewer can size the player — poster
+included — before the file has loaded; once the clip's own metadata arrives
+the browser's size takes over.
 
 The grab is a ladder, not one command, because a phone library holds files
 ffmpeg will not hand a frame to on the first ask. Three ways of reaching a

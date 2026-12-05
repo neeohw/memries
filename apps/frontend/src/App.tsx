@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import type { MediaKind } from './lib/selection';
 import { AlbumPage } from './components/AlbumPage';
 import { AccountView } from './components/AccountView';
 import { AlbumsView } from './components/AlbumsView';
@@ -10,6 +11,15 @@ import { PhotoActionsMenu } from './components/PhotoActionsMenu';
 import { PhotoViewer } from './components/PhotoViewer';
 import { enterFullscreen, exitFullscreen, wantsFullscreenViewer } from './lib/fullscreen';
 import { SourcesView } from './components/SourcesView';
+import { ConfirmDeleteDialog, DateDialog } from './components/EditDialogs';
+import { TrashView } from './components/TrashView';
+import {
+  useDeletePhotos,
+  usePurgePhoto,
+  useRestorePhoto,
+  useSetPhotoDate,
+  useTrash,
+} from './hooks/useEdits';
 import { Timeline } from './components/Timeline';
 import {
   useAddPhotoToAlbum,
@@ -172,6 +182,48 @@ function Library() {
   const removePhotoMutation = useRemovePhotoFromAlbum();
   const batchFavoriteMutation = useBatchFavorite();
   const addPhotosMutation = useAddPhotosToAlbum();
+
+  // An admin's changes to the files themselves (ADR 0035): each asks first,
+  // in a dialog over whatever is open.
+  const t = useT();
+  const trashQuery = useTrash(admin && tab === 'folders');
+  const deleteMutation = useDeletePhotos();
+  const dateMutation = useSetPhotoDate();
+  const restoreMutation = useRestorePhoto();
+  const purgeMutation = usePurgePhoto();
+  const [deleting, setDeleting] = useState<{
+    ids: string[];
+    kind: MediaKind;
+    done: () => void;
+  } | null>(null);
+  const [dating, setDating] = useState<Photo | null>(null);
+  const [editError, setEditError] = useState<string | undefined>(undefined);
+  const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setEditError(undefined);
+    try {
+      const result = await deleteMutation.mutateAsync(deleting.ids);
+      if (result.refused.length > 0) {
+        setEditError(t('edit.refused', { count: result.refused.length }));
+        return;
+      }
+      deleting.done();
+      setDeleting(null);
+    } catch (err) {
+      setEditError(errorText(err));
+    }
+  };
+  const saveDate = async (local: string) => {
+    if (!dating) return;
+    setEditError(undefined);
+    try {
+      await dateMutation.mutateAsync({ id: dating.id, local });
+      setDating(null);
+    } catch (err) {
+      setEditError(errorText(err));
+    }
+  };
 
   const activeQuery = tab === 'favorites' ? favoritesQuery : timelineQuery;
   const showQueryError = activeQuery.isError && tab !== 'folders';
@@ -336,6 +388,9 @@ function Library() {
               onSelectionAddToAlbum={(ids, albumId) =>
                 addPhotosMutation.mutate({ albumId, photoIds: ids })
               }
+              onSelectionDelete={
+                admin ? (ids, clear, kind) => setDeleting({ ids, kind, done: clear }) : undefined
+              }
             />
           )}
           {tab === 'account' && (
@@ -368,6 +423,15 @@ function Library() {
               scanFailuresLoading={scanFailures.isPending && showScanFailures}
               scanFailuresError={scanFailures.isError}
               onShowScanFailures={setShowScanFailures}
+            />
+          )}
+          {tab === 'folders' && admin && (
+            <TrashView
+              items={trashQuery.data ?? []}
+              loading={trashQuery.isLoading}
+              loadError={trashQuery.isError}
+              onRestore={(id) => restoreMutation.mutateAsync(id)}
+              onPurge={(id) => purgeMutation.mutateAsync(id)}
             />
           )}
           {tab === 'albums' && selectedAlbumId && (
@@ -404,6 +468,39 @@ function Library() {
               // Only inside an Album, where the set is finite and somebody
               // chose both what is in it and the order.
               showPosition={tab === 'albums' && selectedAlbumId !== null}
+              onEditDate={admin ? (photo) => setDating(photo) : undefined}
+              onDelete={
+                admin
+                  ? (photo) => setDeleting({ ids: [photo.id], kind: photo.kind, done: closeViewer })
+                  : undefined
+              }
+            />
+          )}
+
+          {deleting && (
+            <ConfirmDeleteDialog
+              count={deleting.ids.length}
+              kind={deleting.kind}
+              days={60}
+              busy={deleteMutation.isPending}
+              error={editError}
+              onConfirm={() => void confirmDelete()}
+              onCancel={() => {
+                setDeleting(null);
+                setEditError(undefined);
+              }}
+            />
+          )}
+          {dating && (
+            <DateDialog
+              takenAt={dating.takenAt}
+              busy={dateMutation.isPending}
+              error={editError}
+              onSave={(local) => void saveDate(local)}
+              onCancel={() => {
+                setDating(null);
+                setEditError(undefined);
+              }}
             />
           )}
 

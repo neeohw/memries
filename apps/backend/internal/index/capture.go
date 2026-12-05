@@ -1,6 +1,9 @@
 package index
 
 import (
+	"path"
+	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/memries/memries/internal/db"
@@ -14,8 +17,11 @@ const (
 	// SourceContainer is a video's own creation tags, which are not EXIF but
 	// are just as authoritative about when it was shot (ADR 0029).
 	SourceContainer = "container"
-	SourceBirth     = "birth"
-	SourceMtime     = "mtime"
+	// SourceFilename is the date WhatsApp writes into the names of the files
+	// it saves, which carry no EXIF (ADR 0035).
+	SourceFilename = "filename"
+	SourceBirth    = "birth"
+	SourceMtime    = "mtime"
 )
 
 type Capture struct {
@@ -41,6 +47,9 @@ func ResolveCaptureTime(ex exif.Result, info storage.ObjectInfo) Capture {
 			TZOffset:     ex.TZOffset,
 			Source:       SourceEXIF,
 		}
+	}
+	if c, ok := captureFromName(info.Key, info.ModTime); ok {
+		return c
 	}
 	// A birth time later than the modification time belongs to a copy: the
 	// copy was born when it was made, and kept the original's mtime. That is
@@ -99,4 +108,45 @@ func applyCapture(p *db.Photo, cap Capture) {
 	p.TakenAtLocal = cap.TakenAtLocal
 	p.TZOffset = cap.TZOffset
 	p.TakenAtSource = cap.Source
+}
+
+var (
+	// IMG-20240504-WA0001.jpg, VID-20240504-WA0003.mp4: the day only.
+	whatsAppDay = regexp.MustCompile(`^(?:IMG|VID|PTT|AUD)-(\d{4})(\d{2})(\d{2})-WA\d+`)
+	// WhatsApp Image 2024-05-04 at 12.34.56.jpeg: the day and the time.
+	whatsAppStamp = regexp.MustCompile(`^WhatsApp (?:Image|Video) (\d{4})-(\d{2})-(\d{2}) at (\d{1,2})\.(\d{2})\.(\d{2})`)
+)
+
+// captureFromName reads the date WhatsApp puts in the names of what it saves
+// (ADR 0035). A name with the day and no time takes the time of day from the
+// mtime when that is the same day, and noon otherwise: noon keeps the photo
+// on its day whatever zone the reader is in.
+func captureFromName(key string, mtime time.Time) (Capture, bool) {
+	name := path.Base(key)
+	var y, mo, d, h, mi, sec int
+	if m := whatsAppStamp.FindStringSubmatch(name); m != nil {
+		y, mo, d = atoi(m[1]), atoi(m[2]), atoi(m[3])
+		h, mi, sec = atoi(m[4]), atoi(m[5]), atoi(m[6])
+	} else if m := whatsAppDay.FindStringSubmatch(name); m != nil {
+		y, mo, d = atoi(m[1]), atoi(m[2]), atoi(m[3])
+		h = 12
+		if u := mtime.UTC(); !mtime.IsZero() && u.Year() == y && int(u.Month()) == mo && u.Day() == d {
+			h, mi, sec = u.Hour(), u.Minute(), u.Second()
+		}
+	} else {
+		return Capture{}, false
+	}
+	t := time.Date(y, time.Month(mo), d, h, mi, sec, 0, time.UTC)
+	// time.Date normalises 2024-02-31 into March; a name that is not a real
+	// day is not a date.
+	if t.Year() != y || int(t.Month()) != mo || t.Day() != d || h > 23 || mi > 59 || sec > 59 ||
+		y < 2009 || t.After(time.Now().Add(48*time.Hour)) {
+		return Capture{}, false
+	}
+	return captureFromFileTime(t, SourceFilename), true
+}
+
+func atoi(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
 }

@@ -67,6 +67,19 @@ export function selectionIsAllFavorited(
   return chosen.length > 0 && chosen.every((photo) => photo.favorite);
 }
 
+/** What a set of items is, for a sentence about it: "Delete 3 videos?". */
+export type MediaKind = 'photo' | 'video' | 'mixed';
+
+/** Whether the chosen items are all photos, all videos, or some of each. */
+export function selectionKind(
+  selection: Selection,
+  photos: readonly { id: string; kind: 'photo' | 'video' }[],
+): MediaKind {
+  const kinds = new Set(photos.filter((p) => selection.has(p.id)).map((p) => p.kind));
+  if (kinds.size === 1) return kinds.has('video') ? 'video' : 'photo';
+  return kinds.size === 0 ? 'photo' : 'mixed';
+}
+
 /** "3 selected", for the toolbar heading and its live announcement. */
 export function selectionLabel(count: number): string {
   return `${count} selected`;

@@ -298,3 +298,34 @@ func TestMatchesExtension(t *testing.T) {
 func dbConfig(t *testing.T) *config.Config {
 	return &config.Config{Database: config.Database{Driver: db.DriverSQLite, DSN: filepath.Join(t.TempDir(), "catalog.db")}}
 }
+
+// cancelling cancels the upload's request as the indexer starts, as a phone
+// dropping the connection while a long video indexes does.
+type cancelling struct {
+	FileIndexer
+	cancel context.CancelFunc
+}
+
+func (c cancelling) IndexFiles(ctx context.Context, keys []string) error {
+	c.cancel()
+	return c.FileIndexer.IndexFiles(ctx, keys)
+}
+
+func TestADroppedRequestKeepsTheIndexedFile(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.svc.Indexer = cancelling{FileIndexer: f.svc.Indexer, cancel: cancel}
+	body := jpegBytes(t, color.RGBA{R: 200, A: 255})
+	res, err := f.svc.Upload(ctx, request("late.jpg", body, time.Date(2021, 3, 4, 0, 0, 0, 0, time.UTC)))
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	p, err := f.store.GetPhoto(context.Background(), "", res.Photo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, filepath.FromSlash(res.Path))); err != nil {
+		t.Fatalf("photo %s in the catalog, its file gone: %v", p.Key, err)
+	}
+}

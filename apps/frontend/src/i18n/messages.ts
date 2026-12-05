@@ -302,6 +302,53 @@ export const en = {
     en: 'English',
     nl: 'Nederlands',
   },
+  edit: {
+    editDate: 'Change date',
+    dateTitle: 'When was this taken?',
+    dateHelp:
+      'Written into the file itself, so it stays right after a rescan. The clock is the one the timeline shows.',
+    dateLabel: 'Date and time',
+    save: 'Save',
+    saving: 'Saving…',
+    cancel: 'Cancel',
+    delete: 'Delete',
+    deleteTitle: {
+      one: 'Delete this photo?',
+      other: 'Delete {count} photos?',
+    },
+    deleteTitleVideo: {
+      one: 'Delete this video?',
+      other: 'Delete {count} videos?',
+    },
+    deleteTitleMixed: {
+      one: 'Delete this item?',
+      other: 'Delete {count} photos and videos?',
+    },
+    deleteBody:
+      'It leaves the library for everyone. You can restore it from Deleted items for {days} days; after that it is removed from the disk.',
+    deleting: 'Deleting…',
+    refused: {
+      one: '{count} could not be deleted: its folder cannot be written to from here.',
+      other: '{count} could not be deleted: their folder cannot be written to from here.',
+    },
+    failed: 'That did not work: {message}',
+  },
+  trash: {
+    heading: 'Deleted items',
+    intro: 'Deleted photos stay here for {days} days, then they are removed from the disk.',
+    empty: 'Nothing deleted.',
+    loadError: 'Could not load the deleted items.',
+    restore: 'Restore',
+    restoring: 'Restoring…',
+    purge: 'Delete now',
+    purgeConfirm: 'Delete for good',
+    purgeQuestion: 'This removes the file from the disk. It cannot be undone.',
+    expires: {
+      one: 'Removed in {count} day',
+      other: 'Removed in {count} days',
+    },
+    expiresToday: 'Removed today',
+  },
   errors: {
     generic: 'Something went wrong.',
   },

@@ -214,8 +214,18 @@ func (s *Service) finish(ctx context.Context, m *pending, tmp, hash string) (Res
 	rel = path.Join(rel, filepath.Base(final))
 	key := m.Folder + "/" + rel
 
+	// From here the file is in the library and the indexer runs whatever the
+	// request does, so what follows outlives the request too. A phone that
+	// drops the connection while a long video indexes would otherwise fail
+	// the lookup below, and the file would be removed under a row the
+	// indexer had just written: a photo on the timeline with no file.
+	ctx = context.WithoutCancel(ctx)
 	ixErr := s.queue.index(s.Indexer, key)
 	p, err := s.Catalog.GetPhotoByPath(ctx, key)
+	if err != nil && !errors.Is(err, db.ErrNotFound) {
+		// The catalog could not say. The file stays: the next scan reads it.
+		return Result{}, err
+	}
 	if err != nil || p.DeletedAt != nil {
 		_ = os.Remove(final)
 		// The same bytes, uploaded twice at once: the other copy was
@@ -392,6 +402,13 @@ type waiter struct {
 // large clip, short enough that a wedged ffmpeg does not hold uploads for
 // ever.
 const indexTimeout = 10 * time.Minute
+
+// IndexFile indexes one file through the same queue uploads use, so the
+// server never runs two indexer children of its own at once. A date edit and
+// a restored deleted item come this way too (ADR 0035).
+func (s *Service) IndexFile(key string) error {
+	return s.queue.index(s.Indexer, key)
+}
 
 func (b *batcher) index(idx FileIndexer, key string) error {
 	w := waiter{key: key, done: make(chan error, 1)}

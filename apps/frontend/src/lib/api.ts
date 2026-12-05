@@ -584,3 +584,64 @@ export async function previewSource(id: string | null, input: SourceInput): Prom
   });
   return mapFolderPreview((await res.json()) as ApiFolderPreview);
 }
+
+/** A deleted item, restorable until `expiresAt` (ADR 0035). */
+export interface TrashedPhoto {
+  photo: Photo;
+  /** Where the file was, below its Folder. */
+  fromPath: string;
+  trashedAt: string;
+  /** Whole days until it is removed from the disk, as of the fetch. */
+  daysLeft: number;
+}
+
+export interface DeleteResult {
+  deleted: number;
+  refused: { id: string; reason: string }[];
+  days: number;
+}
+
+export async function deletePhotos(ids: string[]): Promise<DeleteResult> {
+  const res = await apiFetch('/api/admin/photos/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  });
+  return (await res.json()) as DeleteResult;
+}
+
+/** `local` is the wall clock the timeline shows: "2024-05-04T18:30". */
+export async function setPhotoDate(id: string, local: string): Promise<Photo> {
+  const res = await apiFetch(`/api/admin/photos/${encodeURIComponent(id)}/date`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ taken_at_local: local }),
+  });
+  return mapPhoto((await res.json()) as ApiPhoto);
+}
+
+export async function fetchTrash(): Promise<TrashedPhoto[]> {
+  const res = await apiFetch('/api/admin/trash');
+  const body = (await res.json()) as {
+    days: number;
+    items: { photo: ApiPhoto; from_path: string; trashed_at: string }[];
+  };
+  const now = Date.now();
+  return body.items.map((item) => {
+    const expires = Date.parse(item.trashed_at) + body.days * 24 * 60 * 60 * 1000;
+    return {
+      photo: mapPhoto(item.photo),
+      fromPath: item.from_path.replace(/^[^/]*\//, ''),
+      trashedAt: item.trashed_at,
+      daysLeft: Math.max(0, Math.ceil((expires - now) / (24 * 60 * 60 * 1000))),
+    };
+  });
+}
+
+export async function restorePhoto(id: string): Promise<void> {
+  await apiFetch(`/api/admin/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+}
+
+export async function purgePhoto(id: string): Promise<void> {
+  await apiFetch(`/api/admin/trash/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}

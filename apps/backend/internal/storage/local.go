@@ -183,6 +183,12 @@ func (l *Local) Walk(ctx context.Context, prefix string, fn func(ObjectInfo) err
 			return err
 		}
 		if d.IsDir() {
+			// Deleted items wait here to be restored or emptied; they are out
+			// of the library, at any depth, so a Folder inside another never
+			// indexes the other's trash (ADR 0035).
+			if d.Name() == TrashDir && p != base {
+				return fs.SkipDir
+			}
 			// Checked before descending, so an excluded tree is never read.
 			// The walk's own base is never skipped: a Source that excluded
 			// itself would silently index nothing.

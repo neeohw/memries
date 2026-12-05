@@ -22,11 +22,14 @@ optional `tz_offset`, and `taken_at_source`, in this order:
 
 1. EXIF `DateTimeOriginal` (then digitized, then `DateTime`), with its offset
    when present
-2. Filesystem creation / birth time where the OS exposes it, unless it is
+2. A date in a WhatsApp file name (`IMG-20240504-WA0001.jpg`,
+   `WhatsApp Image 2024-05-04 at 12.34.56.jpeg`), source `filename`: WhatsApp
+   strips EXIF from what it saves ([0035](0035-admin-edits-date-and-deletes.md))
+3. Filesystem creation / birth time where the OS exposes it, unless it is
    later than the modification time: that is a copy's birth, made when the
    file was copied or uploaded, and the mtime it kept is the better clue
    ([0033](0033-photo-upload.md))
-3. File modification time
+4. File modification time
 
 The timeline and the period headings read
 `taken_at_local`, never `taken_at`: the reader thinks in the clock the camera

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Album } from '../models/photo';
-import { AlbumIcon, CloseIcon, HeartIcon, PlusIcon } from './icons';
+import { AlbumIcon, CloseIcon, HeartIcon, PlusIcon, TrashIcon } from './icons';
 
 /**
  * Actions for the current multi-selection (ADR 0018).
@@ -18,6 +18,7 @@ export function SelectionToolbar({
   onFavorite,
   onAddToAlbum,
   onCreateAlbum,
+  onDelete,
   busy = false,
 }: {
   count: number;
@@ -29,6 +30,8 @@ export function SelectionToolbar({
   onAddToAlbum: (albumId: string) => void;
   /** Makes a new album holding exactly this selection. */
   onCreateAlbum: (name: string) => void;
+  /** An admin's: delete the selection, after asking (ADR 0035). */
+  onDelete?: () => void;
   busy?: boolean;
 }) {
   const { t } = useI18n();
@@ -72,6 +75,19 @@ export function SelectionToolbar({
       >
         <HeartIcon className="h-5 w-5" filled={allFavorited} />
       </button>
+
+      {onDelete && (
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={busy}
+          aria-label={t('edit.delete')}
+          title={t('edit.delete')}
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink transition duration-200 hover:bg-surface/70 hover:text-plum active:scale-95 disabled:opacity-50"
+        >
+          <TrashIcon className="h-5 w-5" />
+        </button>
+      )}
 
       <div className="relative shrink-0">
         <button

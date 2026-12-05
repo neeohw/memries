@@ -194,8 +194,9 @@ is not behind the gear ([0024](0024-admin-area.md)).
 
 ### Not in scope
 
-Removing an upload. No HTTP route deletes a photo; a mistaken upload is
-removed from disk by someone with shell access and pruned by the next scan.
+Removing an upload as the reader who sent it. An admin deletes it like any
+other photo, to the deleted items
+([0035](0035-admin-edits-date-and-deletes.md)).
 
 ## Consequences
 
