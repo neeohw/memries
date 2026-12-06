@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Memries sync</string>
+    <string name="address">Adres van Memries</string>
+    <string name="cleartext_warning">Dit adres is http://: je sessiecookie en je foto\'s gaan onversleuteld over het netwerk, net als in de browser.</string>
+    <string name="sign_in">Aanmelden</string>
+    <string name="sign_out">Afmelden</string>
+    <string name="signed_in">Aangemeld</string>
+    <string name="sync">Nieuwe foto\'s en video\'s synchroniseren</string>
+    <string name="sync_explain">Stuurt wat er vanaf nu in de gekozen mappen bijkomt. Er wordt nooit iets verwijderd, hier noch op de server.</string>
+    <string name="wifi_only">Alleen via wifi</string>
+    <string name="folders">Mappen</string>
+    <string name="folders_none">Zet synchronisatie aan om mappen te kiezen. Zonder keuze wordt Camera gesynchroniseerd.</string>
+    <string name="status_counts">In de bibliotheek: %1$d · wachtend: %2$d · mislukt: %3$d</string>
+    <string name="last_run">Laatste keer %1$s: %2$d verstuurd, %3$d stonden er al</string>
+    <string name="last_run_error">Laatste keer %1$s gestopt: %2$s</string>
+    <string name="sync_now">Nu synchroniseren</string>
+    <string name="retry_failed">Mislukte opnieuw proberen</string>
+    <string name="history">Wat al op de telefoon staat</string>
+    <string name="history_explain">Stuurt eenmalig alles uit de gekozen mappen, niet alleen wat nieuw is. Wat de bibliotheek al heeft, wordt overgeslagen zonder het te versturen.</string>
+    <string name="history_send">Eenmalig versturen</string>
+    <string name="history_queued">In de wachtrij</string>
+    <string name="channel_sync">Voortgang synchronisatie</string>
+    <string name="channel_account">Aanmelden</string>
+    <string name="signed_out_title">Meld je opnieuw aan bij Memries</string>
+    <string name="signed_out_text">Je sessie is verlopen, dus synchronisatie is gestopt. Open de app om je aan te melden.</string>
+    <string name="progress_title">%1$d van %2$d versturen</string>
+    <string name="progress_starting">Synchroniseren</string>
+</resources>

@@ -26,6 +26,8 @@ type Uploader interface {
 	Status(ctx context.Context, owner, id string) (upload.Pending, error)
 	Append(ctx context.Context, owner, id string, offset int64, body io.Reader, n int64) (upload.Pending, *upload.Result, error)
 	Cancel(ctx context.Context, owner, id string) error
+	// Known names the hashes the library already holds (ADR 0034).
+	Known(ctx context.Context, hashes []string) ([]string, error)
 }
 
 // IsUpload reports whether a request is a file upload, which outlives the
@@ -130,6 +132,9 @@ func (a *API) beginUpload(w http.ResponseWriter, r *http.Request) {
 		Size     int64  `json:"size"`
 		Modified int64  `json:"modified"`
 		Session  string `json:"session"`
+		// Album false is a sync client's upload: no Album, no session
+		// (ADR 0034). Absent means true, as for the browser.
+		Album *bool `json:"album"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -142,6 +147,7 @@ func (a *API) beginUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := a.Uploads.Begin(r.Context(), upload.Request{
 		Owner: u.Key, Session: in.Session, Name: in.Name, Modified: modified, Size: in.Size,
+		NoAlbum: in.Album != nil && !*in.Album,
 	})
 	if err != nil {
 		writeUploadError(w, in.Name, err)
@@ -150,6 +156,32 @@ func (a *API) beginUpload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(w, p)
+}
+
+// knownUploads tells a sync client which of its files the library already
+// holds, so it can skip them before sending a byte (ADR 0034).
+//
+//	POST /api/uploads/known {"hashes": ["<sha256 hex>", ...]}
+//	→ 200 {"known": ["<sha256 hex>", ...]}
+func (a *API) knownUploads(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.uploader(w, r); !ok {
+		return
+	}
+	var in struct {
+		Hashes []string `json:"hashes"`
+	}
+	// 1000 hashes of 64 characters, quoted and separated, with room to spare.
+	r.Body = http.MaxBytesReader(w, r.Body, 128<<10)
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	known, err := a.Uploads.Known(r.Context(), in.Hashes)
+	if err != nil {
+		writeUploadError(w, "", err)
+		return
+	}
+	writeJSON(w, map[string][]string{"known": known})
 }
 
 // uploadProgress says how far an upload got, for a client resuming it.

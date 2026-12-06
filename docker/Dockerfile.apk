@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1
+#
+# Builds the Android sync app (ADR 0034) so the host needs no JDK, Gradle or
+# Android SDK. Build through apps/scripts/build-apk, not directly.
+#
+# linux/amd64 on purpose: Google publishes aapt2 and the build tools for
+# x86_64 Linux only, so on an arm64 Mac this runs under emulation.
+#
+# The signing key lives outside the repository. build-apk passes its folder
+# as the `signing` build context; without one the context is this empty
+# stage and the release APK comes out unsigned.
+
+FROM scratch AS signing
+
+FROM eclipse-temurin:21-jdk AS build
+
+ARG CMDLINE_TOOLS=13114758
+ARG PLATFORM=android-36
+ARG BUILD_TOOLS=35.0.0
+ENV ANDROID_HOME=/opt/android-sdk
+ENV PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
+
+RUN apt-get update && apt-get install -y --no-install-recommends unzip curl && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p $ANDROID_HOME/cmdline-tools \
+ && curl -fsSL -o /tmp/tools.zip https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS}_latest.zip \
+ && unzip -q /tmp/tools.zip -d $ANDROID_HOME/cmdline-tools \
+ && mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest \
+ && rm /tmp/tools.zip \
+ && yes | sdkmanager --licenses >/dev/null \
+ && sdkmanager --install "platforms;${PLATFORM}" "build-tools;${BUILD_TOOLS}" "platform-tools" >/dev/null
+
+WORKDIR /src
+COPY . .
+# Unit tests first: a failing test is no APK.
+RUN --mount=type=cache,target=/root/.gradle \
+    --mount=type=bind,from=signing,target=/signing \
+    if [ -f /signing/keystore.properties ]; then export MEMRIES_KEYSTORE=/signing/keystore.properties; fi \
+ && ./gradlew --no-daemon --console=plain testDebugUnitTest assembleRelease \
+ && mkdir -p /out && cp app/build/outputs/apk/release/*.apk /out/
+
+FROM scratch AS export
+COPY --from=build /out/ /

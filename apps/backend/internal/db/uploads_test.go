@@ -115,3 +115,24 @@ func TestUploadSessionReplacesTheLastUploadAlbum(t *testing.T) {
 		t.Fatalf("want a separate upload album listed first, got %+v", albums)
 	}
 }
+
+func TestKnownHashesNamesOnlyLivePhotos(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	mustUpsert(t, s,
+		photo("p1", "2026-05-04T10:00:00", func(p *Photo) { p.Hash = "aa" }),
+		photo("p2", "2026-05-05T10:00:00", func(p *Photo) { p.Hash = "bb" }))
+	if err := s.SoftDeletePhoto(ctx, "p2"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.KnownHashes(ctx, []string{"aa", "bb", "cc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "aa" {
+		t.Fatalf("want [aa], got %v", got)
+	}
+	if got, err := s.KnownHashes(ctx, nil); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("no hashes: want an empty list, got %v, %v", got, err)
+	}
+}

@@ -359,3 +359,33 @@ func excludedAssignments(cols string, skip ...string) string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+// KnownHashes returns those of hashes that a live Photo holds, so a sync
+// client can skip sending a file the library already has (ADR 0034). A
+// soft-deleted row does not count: the upload's own duplicate check on
+// arrival ignores it too, and the two must agree.
+func (s *Store) KnownHashes(ctx context.Context, hashes []string) ([]string, error) {
+	if len(hashes) == 0 {
+		return []string{}, nil
+	}
+	args := make([]any, len(hashes))
+	for i, h := range hashes {
+		args[i] = h
+	}
+	rows, err := s.query(ctx,
+		`SELECT DISTINCT hash FROM photos
+		 WHERE deleted_at IS NULL AND hash IN (`+placeholders(len(hashes))+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	known := []string{}
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, err
+		}
+		known = append(known, h)
+	}
+	return known, rows.Err()
+}

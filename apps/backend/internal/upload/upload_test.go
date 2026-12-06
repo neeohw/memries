@@ -3,6 +3,8 @@ package upload
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"image"
 	"image/color"
@@ -327,5 +329,50 @@ func TestADroppedRequestKeepsTheIndexedFile(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(f.root, filepath.FromSlash(res.Path))); err != nil {
 		t.Fatalf("photo %s in the catalog, its file gone: %v", p.Key, err)
+	}
+}
+
+func TestSyncUploadJoinsNoAlbumAndNeedsNoSession(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	day := time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
+	body := jpegBytes(t, color.RGBA{30, 60, 90, 255})
+
+	req := request("sync.jpg", body, day)
+	req.Session, req.NoAlbum = "", true
+	res, err := f.svc.Upload(ctx, req)
+	if err != nil || res.Duplicate {
+		t.Fatalf("sync upload: %+v, %v", res, err)
+	}
+	// The same bytes again: a duplicate, and still no Album.
+	again := request("sync.jpg", body, day)
+	again.Session, again.NoAlbum = "", true
+	if res, err := f.svc.Upload(ctx, again); err != nil || !res.Duplicate {
+		t.Fatalf("second sync upload: %+v, %v", res, err)
+	}
+	if albums, _ := f.store.ListAlbums(ctx, "reader"); len(albums) != 0 {
+		t.Fatalf("a sync upload made an album: %+v", albums)
+	}
+}
+
+func TestKnownAnswersWithTheHashesTheLibraryHolds(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	body := jpegBytes(t, color.RGBA{90, 60, 30, 255})
+	if _, err := f.svc.Upload(ctx, request("k.jpg", body, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(body)
+	held := hex.EncodeToString(sum[:])
+	absent := strings.Repeat("0", 64)
+
+	got, err := f.svc.Known(ctx, []string{held, absent})
+	if err != nil || len(got) != 1 || got[0] != held {
+		t.Fatalf("known = %v, %v", got, err)
+	}
+	for _, bad := range [][]string{{"ABC"}, {strings.ToUpper(held)}, make([]string, MaxKnown+1)} {
+		if _, err := f.svc.Known(ctx, bad); !errors.Is(err, ErrBadRequest) {
+			t.Fatalf("%d hashes starting %q: want ErrBadRequest, got %v", len(bad), bad[0], err)
+		}
 	}
 }
