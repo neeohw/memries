@@ -75,6 +75,7 @@ func (a *API) Routes(r chi.Router) {
 	r.Get("/upload", a.uploadStatus)
 	r.Put("/upload", a.uploadFile)
 	r.Post("/uploads", a.beginUpload)
+	r.Post("/uploads/known", a.knownUploads)
 	r.Get("/uploads/{id}", a.uploadProgress)
 	r.Patch("/uploads/{id}", a.appendUpload)
 	r.Delete("/uploads/{id}", a.cancelUpload)

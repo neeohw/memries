@@ -75,6 +75,7 @@ type Catalog interface {
 	GetPhotoByPath(ctx context.Context, path string) (*db.Photo, error)
 	StartUploadSession(ctx context.Context, ownerID, session string) (string, error)
 	AddToUploadAlbum(ctx context.Context, albumKey, photoKey string) error
+	KnownHashes(ctx context.Context, hashes []string) ([]string, error)
 }
 
 // FileIndexer indexes exactly the given keys: index.ExecRunner.
@@ -93,6 +94,10 @@ type Request struct {
 	// Size is the declared Content-Length; -1 when unknown.
 	Size int64
 	Body io.Reader
+	// NoAlbum is a sync client's upload (ADR 0034): it joins no Album and
+	// needs no session. A sync every fifteen minutes would otherwise keep
+	// emptying the reader's Last upload.
+	NoAlbum bool
 }
 
 // Result says where the file went.
@@ -175,7 +180,7 @@ func (s *Service) finish(ctx context.Context, m *pending, tmp, hash string) (Res
 		return Result{}, fmt.Errorf("%w: %s does not start like a %s file", ErrUnsupported, name, path.Ext(name))
 	}
 	if existing, err := s.Catalog.GetPhotoByHash(ctx, hash); err == nil && existing.DeletedAt == nil {
-		if err := s.Catalog.AddToUploadAlbum(ctx, album, existing.Key); err != nil {
+		if err := s.addToAlbum(ctx, album, existing.Key); err != nil {
 			return Result{}, err
 		}
 		return Result{Photo: existing.Key, TakenAtLocal: existing.TakenAtLocal, Duplicate: true}, nil
@@ -231,7 +236,7 @@ func (s *Service) finish(ctx context.Context, m *pending, tmp, hash string) (Res
 		// The same bytes, uploaded twice at once: the other copy was
 		// indexed first and this one is the duplicate.
 		if same, err := s.Catalog.GetPhotoByHash(ctx, hash); err == nil && same.DeletedAt == nil {
-			if err := s.Catalog.AddToUploadAlbum(ctx, album, same.Key); err != nil {
+			if err := s.addToAlbum(ctx, album, same.Key); err != nil {
 				return Result{}, err
 			}
 			return Result{Photo: same.Key, TakenAtLocal: same.TakenAtLocal, Duplicate: true}, nil
@@ -239,11 +244,51 @@ func (s *Service) finish(ctx context.Context, m *pending, tmp, hash string) (Res
 		s.log().Warn("uploaded file not indexed; removed", "key", key, "err", ixErr)
 		return Result{}, ErrNotIndexed
 	}
-	if err := s.Catalog.AddToUploadAlbum(ctx, album, p.Key); err != nil {
+	if err := s.addToAlbum(ctx, album, p.Key); err != nil {
 		return Result{}, err
 	}
 	s.log().Info("uploaded", "key", key, "photo", p.Key, "owner", m.Owner)
 	return Result{Photo: p.Key, Path: rel, TakenAtLocal: p.TakenAtLocal}, nil
+}
+
+// addToAlbum puts a photo in the upload's Album, if it has one: a sync
+// client's upload has none.
+func (s *Service) addToAlbum(ctx context.Context, album, photo string) error {
+	if album == "" {
+		return nil
+	}
+	return s.Catalog.AddToUploadAlbum(ctx, album, photo)
+}
+
+// MaxKnown is how many hashes one Known call may ask about.
+const MaxKnown = 1000
+
+// Known returns those of hashes the library already holds, so a sync client
+// can skip a file before sending it (ADR 0034). The duplicate check on
+// arrival stays the guard; this only saves the upstream. Each hash is
+// lowercase hex SHA-256, as the catalog stores it.
+func (s *Service) Known(ctx context.Context, hashes []string) ([]string, error) {
+	if len(hashes) > MaxKnown {
+		return nil, fmt.Errorf("%w: at most %d hashes at once", ErrBadRequest, MaxKnown)
+	}
+	for _, h := range hashes {
+		if !isHash(h) {
+			return nil, fmt.Errorf("%w: %q is not a lowercase hex SHA-256", ErrBadRequest, h)
+		}
+	}
+	return s.Catalog.KnownHashes(ctx, hashes)
+}
+
+func isHash(h string) bool {
+	if len(h) != 64 {
+		return false
+	}
+	for _, c := range h {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func syncFile(name string) error {

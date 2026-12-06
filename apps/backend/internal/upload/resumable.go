@@ -102,7 +102,7 @@ func (s *Service) Begin(ctx context.Context, req Request) (Pending, error) {
 	if err != nil {
 		return Pending{}, err
 	}
-	if strings.TrimSpace(req.Session) == "" {
+	if !req.NoAlbum && strings.TrimSpace(req.Session) == "" {
 		return Pending{}, fmt.Errorf("%w: no upload session", ErrBadRequest)
 	}
 	switch {
@@ -126,10 +126,12 @@ func (s *Service) Begin(ctx context.Context, req Request) (Pending, error) {
 		return Pending{}, ErrNoSpace
 	}
 	// The first request of a session empties the reader's Last upload
-	// Album, whatever becomes of this file.
-	album, err := s.Catalog.StartUploadSession(ctx, req.Owner, req.Session)
-	if err != nil {
-		return Pending{}, err
+	// Album, whatever becomes of this file. A sync upload has no Album.
+	var album string
+	if !req.NoAlbum {
+		if album, err = s.Catalog.StartUploadSession(ctx, req.Owner, req.Session); err != nil {
+			return Pending{}, err
+		}
 	}
 	state, err := sha256.New().(encoding.BinaryMarshaler).MarshalBinary()
 	if err != nil {

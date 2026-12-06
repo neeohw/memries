@@ -28,6 +28,7 @@ In scope:
 
 - Video: indexed, poster frame, played as-is, nothing transcoded ([0029](docs/adr/0029-video.md))
 - Upload by any reader into the one Folder flagged `accept_uploads` ([0033](docs/adr/0033-photo-upload.md))
+- Android sync app in `apps/android/` (Kotlin, Gradle, outside the pnpm graph): new camera-roll media over the resumable upload protocol ([0034](docs/adr/0034-android-sync-app.md))
 - Admin corrects a capture date (written into the file) and deletes photos to a 60-day trash ([0035](docs/adr/0035-admin-edits-date-and-deletes.md))
 
 Out of scope unless the user asks: S3 storage, WebSockets, sharing graph, Piwigo import.
@@ -92,6 +93,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/...   # the Pi
 # Frontend — from apps/frontend
 pnpm exec tsc --noEmit && pnpm exec vitest run
 pnpm exec eslint src && pnpm exec prettier --check "src/**/*.{ts,tsx}"
+
+# Android — from apps/android (host JDK + Android SDK; else `make build-apk`,
+# which runs the same tests in a container)
+./gradlew testDebugUnitTest lintDebug
 
 # e2e package — from apps/e2e
 pnpm exec eslint . && node --test scripts/*.test.mjs

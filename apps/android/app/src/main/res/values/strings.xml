@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Memries sync</string>
+    <string name="address">Memries address</string>
+    <string name="cleartext_warning">This address is http://: your session cookie and your photos cross the network unencrypted, as they do in the browser.</string>
+    <string name="sign_in">Sign in</string>
+    <string name="sign_out">Sign out</string>
+    <string name="signed_in">Signed in</string>
+    <string name="sync">Sync new photos and videos</string>
+    <string name="sync_explain">Sends what the chosen folders gain from now on. Nothing is ever deleted, here or on the server.</string>
+    <string name="wifi_only">Only on Wi-Fi</string>
+    <string name="folders">Folders</string>
+    <string name="folders_none">Switch sync on to choose folders. Camera is synced when none is chosen.</string>
+    <string name="status_counts">In the library: %1$d · waiting: %2$d · failed: %3$d</string>
+    <string name="last_run">Last run %1$s: %2$d sent, %3$d already there</string>
+    <string name="last_run_error">Last run %1$s stopped: %2$s</string>
+    <string name="sync_now">Sync now</string>
+    <string name="retry_failed">Try failed again</string>
+    <string name="history">What is already on the phone</string>
+    <string name="history_explain">Sends everything in the chosen folders once, not only what is new. Files the library already holds are skipped without being sent.</string>
+    <string name="history_send">Send it once</string>
+    <string name="history_queued">Queued</string>
+    <string name="channel_sync">Sync progress</string>
+    <string name="channel_account">Sign-in</string>
+    <string name="signed_out_title">Sign in to Memries again</string>
+    <string name="signed_out_text">Your session ended, so sync has stopped. Open the app to sign in.</string>
+    <string name="progress_title">Sending %1$d of %2$d</string>
+    <string name="progress_starting">Syncing</string>
+</resources>

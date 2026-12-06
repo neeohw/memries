@@ -29,6 +29,13 @@ type fakeUploader struct {
 	offset, n int64
 	owner, id string
 	cancelled bool
+
+	known, asked []string
+}
+
+func (f *fakeUploader) Known(_ context.Context, hashes []string) ([]string, error) {
+	f.asked = hashes
+	return f.known, f.err
 }
 
 func (f *fakeUploader) Begin(_ context.Context, req upload.Request) (upload.Pending, error) {
@@ -165,6 +172,15 @@ func TestResumableRoutes(t *testing.T) {
 		t.Fatalf("begin: %d %s %+v", rec.Code, rec.Body, up.got)
 	}
 
+	if up.got.NoAlbum {
+		t.Fatal("a browser upload, with no album flag, was taken for a sync")
+	}
+	up = &fakeUploader{pending: upload.Pending{ID: id, Size: 10}}
+	rec = serve(up, http.MethodPost, "/uploads", `{"name":"a.jpg","size":10,"album":false}`)
+	if rec.Code != http.StatusCreated || !up.got.NoAlbum {
+		t.Fatalf("sync begin: %d %s %+v", rec.Code, rec.Body, up.got)
+	}
+
 	up = &fakeUploader{pending: upload.Pending{ID: id, Offset: 4, Size: 10}}
 	if rec := serve(up, http.MethodGet, "/uploads/"+id, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"offset":4`) {
 		t.Fatalf("status: %d %s", rec.Code, rec.Body)
@@ -225,5 +241,30 @@ func TestIsUpload(t *testing.T) {
 	}
 	if IsUpload(httptest.NewRequest(http.MethodGet, "/api/upload", nil)) {
 		t.Error("GET /api/upload is not")
+	}
+}
+
+func TestKnownUploads(t *testing.T) {
+	up := &fakeUploader{known: []string{"aa"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/uploads/known", strings.NewReader(`{"hashes":["aa","bb"]}`))
+	uploadRouter(&API{Uploads: up}).ServeHTTP(rec, withUser(req, "reader"))
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"known":["aa"]}` ||
+		len(up.asked) != 2 {
+		t.Fatalf("known: %d %s, asked %v", rec.Code, rec.Body, up.asked)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/uploads/known", strings.NewReader(`{"hashes":["x"]}`))
+	uploadRouter(&API{Uploads: &fakeUploader{err: upload.ErrBadRequest}}).ServeHTTP(rec, withUser(req, "reader"))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad hash: %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/uploads/known", strings.NewReader(`{"hashes":[]}`))
+	uploadRouter(&API{}).ServeHTTP(rec, withUser(req, "reader"))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("uploads off: %d", rec.Code)
 	}
 }

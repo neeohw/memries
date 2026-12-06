@@ -41,7 +41,7 @@ else
   REQUIRE_ENV := test -f memries.yaml || { echo "Missing memries.yaml (copy memries.example.yaml; see README quick start)" >&2; exit 1; }
 endif
 
-.PHONY: help up down down-wipe db-clear build build-pi build-deb e2e e2e-down e2e-wipe e2e-docker e2e-docker-force e2e-last-runs install-requirements
+.PHONY: help up down down-wipe db-clear build build-pi build-deb build-apk e2e e2e-down e2e-wipe e2e-docker e2e-docker-force e2e-last-runs install-requirements
 
 help:
 	$(info make up              Start the stack (docker compose up -d --build))
@@ -52,6 +52,7 @@ help:
 	$(info make build           turbo run build (host Node/Go/pnpm required))
 	$(info make build-pi        server + indexer for the box into dist/pi (needs Docker))
 	$(info make build-deb       the installable .deb into dist/deb (builds the frontend + binaries first; VERSION=x.y.z to bump))
+	$(info make build-apk       the Android sync app into dist/apk (needs Docker; KEYSTORE=dir to sign))
 	$(info make install-requirements  Host Node 22, Go 1.26, corepack pnpm)
 	$(info make e2e             Playwright BDD against the isolated memries-e2e stack)
 	$(info make e2e-down        Stop the isolated e2e stack; keep its state)
@@ -96,6 +97,11 @@ build-deb:
 	pnpm --filter @memries/frontend build
 	$(MAKE) build-pi
 	$(SCRIPT_RUN) ./apps/scripts/build-deb/build-deb.$(SCRIPT_EXT) $(if $(VERSION),--version $(VERSION))
+
+# The Android sync app (ADR 0034), unit tests included. KEYSTORE is a folder
+# outside the repository holding keystore.properties and the key.
+build-apk:
+	$(SCRIPT_RUN) ./apps/scripts/build-apk/build-apk.$(SCRIPT_EXT) $(if $(KEYSTORE),--keystore $(KEYSTORE))
 
 install-requirements:
 	$(SCRIPT_RUN) ./apps/scripts/install-requirements/install-requirements.$(SCRIPT_EXT)
