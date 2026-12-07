@@ -280,3 +280,30 @@ func TestPosterStopsWhenTheScanIsCancelled(t *testing.T) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }
+
+func TestParseProbeReadsWhereAClipWasShot(t *testing.T) {
+	for _, tc := range []struct {
+		name, tags string
+		located    bool
+		lat, lon   float64
+	}{
+		{"android", `"location": "+51.0543+003.7174/"`, true, 51.0543, 3.7174},
+		{"iphone", `"com.apple.quicktime.location.ISO6709": "-33.8688+151.2093+012.000/"`, true, -33.8688, 151.2093},
+		// Android zeroes the bytes for an app without the location permission.
+		{"redacted", `"location": "\u0000\u0000\u0000\u0000\u0000\u0000"`, false, 0, 0},
+		{"zero", `"location": "+00.0000+000.0000/"`, false, 0, 0},
+		{"none", `"encoder": "x"`, false, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info, err := parseProbe([]byte(`{
+				"streams": [{"codec_type": "video", "width": 1920, "height": 1080}],
+				"format": {"tags": {` + tc.tags + `}}}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Located != tc.located || info.Lat != tc.lat || info.Lon != tc.lon {
+				t.Fatalf("got %v %v,%v; want %v %v,%v", info.Located, info.Lat, info.Lon, tc.located, tc.lat, tc.lon)
+			}
+		})
+	}
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Memries mark from apps/frontend/public/icon.svg, shape for shape: the
+  flash, the lens, and the pupil with its highlight taken out. Drawn in the
+  favicon's 32-unit space and scaled into the adaptive icon's 108dp canvas,
+  so the whole mark sits inside the 66dp circle no launcher mask cuts into.
+  The plate is the background layer, ic_launcher.xml.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="18.8" android:translateY="18.8"
+        android:scaleX="2.2" android:scaleY="2.2">
+        <path android:fillColor="#FFC9A27A"
+            android:pathData="M12.5,5a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0z" />
+        <path android:strokeColor="#FF1C1B19" android:strokeWidth="3.6"
+            android:fillColor="#00000000"
+            android:pathData="M7.8,20.5a8.2,8.2 0 1,0 16.4,0a8.2,8.2 0 1,0 -16.4,0z" />
+        <path android:fillColor="#FF1C1B19" android:fillType="evenOdd"
+            android:pathData="M12.2,20.5a3.8,3.8 0 1,0 7.6,0a3.8,3.8 0 1,0 -7.6,0zM13.53,19.23a1.2,1.2 0 1,0 2.4,0a1.2,1.2 0 1,0 -2.4,0z" />
+    </group>
+</vector>

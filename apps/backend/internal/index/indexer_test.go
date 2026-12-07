@@ -569,3 +569,51 @@ func TestIndexKeysIndexesOnlyThoseFilesAndPrunesNothing(t *testing.T) {
 		t.Fatalf("IndexKeys pruned a file it was not given: %+v %v", p, err)
 	}
 }
+
+// A catalog from before fingerprints learns them on the next scan: the one
+// row a scan would otherwise skip is read once more, and then skipped again
+// (ADR 0036).
+func TestAScanFillsInAMissingFingerprintOnce(t *testing.T) {
+	root := t.TempDir()
+	key := "admin@example.com/holiday.jpg"
+	full := filepath.Join(root, filepath.FromSlash(key))
+	writeJPEG(t, full, 200, 10, 10)
+	mtime := time.Unix(1700000000, 0)
+	if err := os.Chtimes(full, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	repo := &memPhotos{}
+	idx := newTestIndexer(t, root, repo)
+	opts := Options{Prefixes: []string{"admin@example.com"}}
+	if _, err := idx.Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := repo.GetPhotoByPath(context.Background(), key)
+	if p == nil || p.Fingerprint == "" {
+		t.Fatalf("a new JPEG has no fingerprint: %+v", p)
+	}
+	want := p.Fingerprint
+
+	// As an older catalog has it.
+	p.Fingerprint = ""
+	if err := repo.UpdateIndexedPhoto(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	second, err := idx.Run(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Skipped != 0 {
+		t.Fatalf("second run skipped %d, want the row read again", second.Skipped)
+	}
+	if p, _ := repo.GetPhotoByPath(context.Background(), key); p.Fingerprint != want {
+		t.Fatalf("fingerprint %q after the rescan, want %q", p.Fingerprint, want)
+	}
+	third, err := idx.Run(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.Skipped != 1 {
+		t.Fatalf("third run skipped %d, want 1", third.Skipped)
+	}
+}

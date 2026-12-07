@@ -22,7 +22,6 @@ auth:
   mode: proxy
   trusted_proxy_ips:
     - 127.0.0.1
-  # logout_url: https://auth.example.com/api/logout
 admins:
   emails:
     - you@example.com
@@ -63,67 +62,51 @@ incoming request before it adds its own. Otherwise a browser can send
 Every snippet below does this. It is the single most common way a forward-auth
 setup is wrong.
 
+## tinyauth needs a name of its own
+
+tinyauth sets its session cookie on the **parent** of its own address: from
+`auth.home.lan` it signs you in for everything under `home.lan`. So it lives on
+a host name of its own, beside Memries rather than under a path of it, and both
+names share that parent. It refuses an IP address as its URL, and a two-label
+parent such as `home.lan` is the shortest that browsers accept a cookie for.
+
+A local username that is already an email address is the email tinyauth
+asserts; a plain name becomes `name@<parent domain>`. `admins.emails` must name
+whichever of the two it is. tinyauth's logout is a `POST`, which a link cannot
+make, so leave `auth.logout_url` unset with it.
+
 ## nginx
 
-tinyauth over `auth_request`. The two `proxy_set_header … ""` lines are the
-strip.
+[INSTALL.md](../INSTALL.md) has the complete site: tinyauth on
+`auth.home.lan`, Memries on `photos.home.lan` with `auth_request` to
+tinyauth's `/api/auth/nginx`. The parts that carry the security model:
 
 ```nginx
-server {
-    listen 443 ssl;
-    server_name photos.example.com;
+auth_request /tinyauth;
+auth_request_set $tinyauth_location $upstream_http_x_tinyauth_location;
+auth_request_set $tinyauth_email    $upstream_http_remote_email;
+error_page 401 403 =302 $tinyauth_location;
 
-    # tinyauth itself, for the login page and the logout endpoint.
-    location /api/auth/ {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_set_header Host $host;
-    }
+location = /tinyauth {
+    internal;
+    auth_request off;
+    proxy_pass http://127.0.0.1:3000/api/auth/nginx;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    # tinyauth v5 reads the original request from this header alone.
+    proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+}
 
-    location = /internal/auth {
-        internal;
-        proxy_pass http://127.0.0.1:3000/api/auth/nginx;
-        proxy_pass_request_body off;
-        proxy_set_header Content-Length "";
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Host $http_host;
-        proxy_set_header X-Forwarded-Uri $request_uri;
-    }
-
-    location / {
-        auth_request /internal/auth;
-
-        # What tinyauth answered, kept for the headers below.
-        auth_request_set $auth_email $upstream_http_remote_email;
-        auth_request_set $auth_user  $upstream_http_remote_user;
-        auth_request_set $auth_name  $upstream_http_remote_name;
-
-        # Send an unauthenticated visitor to tinyauth, and bring them back.
-        error_page 401 = @signin;
-
-        # Strip whatever the client sent, then assert what tinyauth said.
-        # The empty values are the strip; they must come first.
-        proxy_set_header Remote-Email "";
-        proxy_set_header Remote-User "";
-        proxy_set_header Remote-Name "";
-        proxy_set_header Remote-Email $auth_email;
-        proxy_set_header Remote-User  $auth_user;
-        proxy_set_header Remote-Name  $auth_name;
-
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_pass http://127.0.0.1:8080;
-    }
-
-    location @signin {
-        return 302 https://photos.example.com/api/auth/login?redirect_uri=$scheme://$http_host$request_uri;
-    }
+location ^~ /api/ {
+    # Replaces whatever Remote-Email the client sent. This line is the strip.
+    proxy_set_header Remote-Email $tinyauth_email;
+    proxy_pass http://127.0.0.1:5987;
 }
 ```
 
-Memries serves its own API under `/api`, and tinyauth's endpoints above are
-also under `/api/auth/`. The `location /api/auth/` block is matched as a prefix
-before the `location /` catch-all, so it wins — but if you mount Memries on a
-subpath, keep the two apart deliberately rather than by luck.
+In nginx, `proxy_set_header` with a header's name replaces the client's
+header of that name, and an empty value drops it. So setting each `Remote-*`
+from tinyauth's answer is the strip. Setting it twice would send it twice.
 
 ## Caddy
 

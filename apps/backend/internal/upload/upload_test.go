@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"image"
@@ -374,5 +375,139 @@ func TestKnownAnswersWithTheHashesTheLibraryHolds(t *testing.T) {
 		if _, err := f.svc.Known(ctx, bad); !errors.Is(err, ErrBadRequest) {
 			t.Fatalf("%d hashes starting %q: want ErrBadRequest, got %v", len(bad), bad[0], err)
 		}
+	}
+}
+
+// gpsJPEG is body with an EXIF block saying where it was taken, as a phone
+// writes it. zeroed is the same block as Android hands it to an app without
+// the location permission: every GPS byte zero, the length unchanged.
+func gpsJPEG(body []byte, zeroed bool) []byte {
+	le := binary.LittleEndian
+	tiff := make([]byte, 128)
+	copy(tiff, "II*\x00")
+	le.PutUint32(tiff[4:], 8)
+	// IFD0: one entry pointing at the GPS IFD.
+	le.PutUint16(tiff[8:], 1)
+	le.PutUint16(tiff[10:], 0x8825)
+	le.PutUint16(tiff[12:], 4)
+	le.PutUint32(tiff[14:], 1)
+	le.PutUint32(tiff[18:], 26)
+	// GPS IFD at 26: four entries, then the two rationals at 80 and 104.
+	gps := tiff[26:]
+	le.PutUint16(gps, 4)
+	entry := func(i int, tag, typ uint16, count, value uint32) {
+		e := gps[2+12*i:]
+		le.PutUint16(e, tag)
+		le.PutUint16(e[2:], typ)
+		le.PutUint32(e[4:], count)
+		le.PutUint32(e[8:], value)
+	}
+	entry(0, 1, 2, 2, uint32('N'))
+	entry(1, 2, 5, 3, 80)
+	entry(2, 3, 2, 2, uint32('E'))
+	entry(3, 4, 5, 3, 104)
+	for i, v := range []uint32{51, 1, 3, 1, 1548, 100, 3, 1, 44, 1, 1464, 100} {
+		le.PutUint32(tiff[80+4*i:], v)
+	}
+	if zeroed {
+		clear(tiff[80:128])
+		for i := 0; i < 4; i += 2 { // the N and E references
+			clear(gps[2+12*i+8 : 2+12*i+12])
+		}
+	}
+	payload := append([]byte("Exif\x00\x00"), tiff...)
+	seg := []byte{0xFF, 0xE1, 0, 0}
+	binary.BigEndian.PutUint16(seg[2:], uint16(len(payload)+2))
+	out := append([]byte{}, body[:2]...)
+	out = append(out, seg...)
+	out = append(out, payload...)
+	return append(out, body[2:]...)
+}
+
+// The same photo twice: once through a browser on the phone, which gets the
+// copy with the location zeroed, then from the sync app, which gets the
+// original. The original takes the copy's place (ADR 0036).
+func TestAnUploadWithItsLocationReplacesTheCopyWithout(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	var retired []string
+	f.svc.Retire = func(_ context.Context, key string) error {
+		retired = append(retired, key)
+		return nil
+	}
+	body := jpegBytes(t, color.RGBA{90, 30, 30, 255})
+	original, redacted := gpsJPEG(body, false), gpsJPEG(body, true)
+	day := time.Date(2026, 10, 25, 14, 26, 0, 0, time.UTC)
+
+	poor, err := f.svc.Upload(ctx, request("32945.jpg", redacted, day))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.CreateAlbumWithPhotos(ctx, "reader", "trip", []string{poor.Photo}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.SetFavorite(ctx, "reader", poor.Photo, true); err != nil {
+		t.Fatal(err)
+	}
+
+	sync := request("PXL_20261025_142610572.jpg", original, day)
+	sync.NoAlbum = true
+	rich, err := f.svc.Upload(ctx, sync)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rich.Duplicate || rich.Photo == poor.Photo {
+		t.Fatalf("the original was taken for a duplicate: %+v", rich)
+	}
+	if len(retired) != 1 || retired[0] != poor.Photo {
+		t.Fatalf("retired %v, want [%s]", retired, poor.Photo)
+	}
+	p, err := f.store.GetPhoto(ctx, "reader", rich.Photo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.EXIF.GPS == nil || !p.Favorite {
+		t.Fatalf("the original: gps %v, favorite %v", p.EXIF.GPS, p.Favorite)
+	}
+	albums, _ := f.store.ListAlbums(ctx, "reader")
+	for _, a := range albums {
+		if a.Name == "trip" && (len(a.PhotoIDs) != 1 || a.PhotoIDs[0] != rich.Photo) {
+			t.Fatalf("trip holds %v, want [%s]", a.PhotoIDs, rich.Photo)
+		}
+	}
+}
+
+// The other order: the library already has the original, so the copy
+// without a location is a duplicate and is not written.
+func TestACopyWithoutItsLocationIsADuplicateOfTheOriginal(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.svc.Retire = func(context.Context, string) error {
+		t.Fatal("nothing should be retired")
+		return nil
+	}
+	body := jpegBytes(t, color.RGBA{30, 90, 30, 255})
+	day := time.Date(2026, 10, 25, 14, 26, 0, 0, time.UTC)
+	first, err := f.svc.Upload(ctx, request("PXL.jpg", gpsJPEG(body, false), day))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := request("32945.jpg", gpsJPEG(body, true), day)
+	req.Session = "s2"
+	res, err := f.svc.Upload(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Duplicate || res.Photo != first.Photo {
+		t.Fatalf("want a duplicate of %s, got %+v", first.Photo, res)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "upload", "2026", "10", "25", "32945.jpg")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the copy was written: %v", err)
+	}
+	// Two copies that both lack a location: the library's stands too.
+	again := request("other.jpg", gpsJPEG(body, true), day)
+	again.Session = "s3"
+	if res, err := f.svc.Upload(ctx, again); err != nil || !res.Duplicate || res.Photo != first.Photo {
+		t.Fatalf("want a duplicate of %s, got %+v, %v", first.Photo, res, err)
 	}
 }

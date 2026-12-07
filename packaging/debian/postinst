@@ -21,7 +21,7 @@ case "$1" in
               --comment "Memries photo library" memries
     fi
 
-    # The config holds the session key and the bootstrap password, so it is
+    # The config holds the session key, so it is
     # readable by the service account and nobody else.
     if [ -f "$CONFIG" ]; then
       chown root:memries "$CONFIG"

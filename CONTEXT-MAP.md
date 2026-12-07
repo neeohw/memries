@@ -36,6 +36,7 @@ Stay in this repository. Do not read or edit parent directories.
 | [0033](docs/adr/0033-photo-upload.md) | Reader upload, resumable in chunks (`/api/uploads`), into the one local Folder flagged `accept_uploads`, under `upload/YYYY/MM/DD/` by capture day; indexed per file by `memries-indexer --file`; per-reader *Last upload* Album; uploader not recorded; allowed under `auth.mode: none` |
 | [0034](docs/adr/0034-android-sync-app.md) | **Built, not yet run on a phone.** Native Kotlin Android app syncing new camera-roll media over the resumable upload protocol, through the browser's address and tinyauth (WebView sign-in, session cookie); WorkManager in the background; synced files join no Album (`"album": false`); `POST /api/uploads/known` skips what the library holds |
 | [0035](docs/adr/0035-admin-edits-date-and-deletes.md) | WhatsApp file names date a photo without EXIF; an admin corrects a date by writing it into the file with exiftool, and deletes photos to `.memries-trash/` in their Folder, restorable for 60 days, then removed from disk |
+| [0036](docs/adr/0036-one-photo-whatever-its-metadata.md) | A second hash of what a file shows (JPEG without APPn, a clip's `mdat`) catches a copy Android handed out with its location zeroed; on upload the copy with a location wins and an uploaded copy without one goes to the trash |
 
 ## Contexts
 

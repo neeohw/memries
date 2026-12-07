@@ -409,6 +409,8 @@ and `go build -tags vips ./cmd/server ./cmd/indexer`.
 
 ### Installing it: the .deb
 
+[INSTALL.md](INSTALL.md) walks through the whole install on the box, step by step: this package, tinyauth, and nginx in front of both. What follows is the package on its own.
+
 ```bash
 make build-deb           # -> dist/deb/memries_0.1.0_arm64.deb
 ```

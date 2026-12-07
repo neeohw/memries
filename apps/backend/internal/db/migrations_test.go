@@ -28,6 +28,7 @@ var shipped = map[string]string{
 	"0003_drop_password_hash.sql": "3a205dd93f564bb27a3d1d781238ee43ed909f6810f65742fb189a1b3c0b1a5f",
 	"0004_uploads.sql":            "38dc02c61e61c4cd40a4435c94311bc723cdf0defc692e361abe2fb46f1cadb3",
 	"0005_trash.sql":              "5fa1c88a6a04de4ab80ea8b791ba2343ad014cc5e45c5733578b3f6b4be83cbd",
+	"0006_fingerprint.sql":        "e1a11b596a4c374ac86a2db8babd6f89fd5fbb5f3a0bc89faaa217fdf6901bd2",
 }
 
 func embeddedMigrations(t *testing.T) fs.FS {

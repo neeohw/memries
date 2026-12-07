@@ -1,6 +1,7 @@
 package index
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/memries/memries/internal/db"
 	"github.com/memries/memries/internal/exif"
+	"github.com/memries/memries/internal/fingerprint"
 	"github.com/memries/memries/internal/storage"
 	"github.com/memries/memries/internal/thumb"
 	"github.com/memries/memries/internal/video"
@@ -287,8 +289,10 @@ func (i *Indexer) indexOne(ctx context.Context, info storage.ObjectInfo, pa pass
 		return false, err
 	}
 	// Remote Sources make every byte expensive: trust size + mtime like rsync.
+	// A row from before fingerprints is read once more to get one (ADR 0036).
 	if !pa.force && byPath != nil && byPath.DeletedAt == nil && unchangedOnDisk(byPath, info) &&
-		i.Thumb.HasAll(expectedThumbs(key, byPath.Thumbs)...) {
+		i.Thumb.HasAll(expectedThumbs(key, byPath.Thumbs)...) &&
+		(byPath.Fingerprint != "" || !fingerprint.Supports(key)) {
 		return true, nil
 	}
 
@@ -305,7 +309,10 @@ func (i *Indexer) indexOne(ctx context.Context, info storage.ObjectInfo, pa pass
 // and the row write are one piece of code: what differs between a photo and a
 // clip is how these are read, not what is done with them (ADR 0029).
 type facts struct {
-	hash        string
+	hash string
+	// fingerprint is what the file shows without its metadata, "" for a
+	// format it is not computed for (ADR 0036).
+	fingerprint string
 	size        int64
 	capture     Capture
 	mime        string
@@ -334,6 +341,8 @@ func (i *Indexer) gatherPhoto(ctx context.Context, info storage.ObjectInfo) (fac
 		return facts{}, err
 	}
 	sum := sha256.Sum256(data)
+	// A file that is not what its name says simply has no fingerprint.
+	fp, _ := fingerprint.Of(bytes.NewReader(data), info.Key)
 
 	var exifRes exif.Result
 	// ParseAny picks the reader by sniffing the bytes: a HEIC keeps its EXIF
@@ -350,6 +359,7 @@ func (i *Indexer) gatherPhoto(ctx context.Context, info storage.ObjectInfo) (fac
 	}
 	return facts{
 		hash:        hex.EncodeToString(sum[:]),
+		fingerprint: fp,
 		size:        int64(len(data)),
 		capture:     ResolveCaptureTime(exifRes, info),
 		mime:        mediaMIME(info.Key),
@@ -366,12 +376,13 @@ func (i *Indexer) gatherPhoto(ctx context.Context, info storage.ObjectInfo) (fac
 // workers reading those into RAM would take a 1.9GB box out (ADR 0029). The
 // hash is streamed, and ffmpeg is handed the path.
 func (i *Indexer) gatherVideo(ctx context.Context, info storage.ObjectInfo) (facts, error) {
-	hash, size, err := i.hashStream(ctx, info.Key)
+	hash, fp, size, err := i.hashStream(ctx, info.Key)
 	if err != nil {
 		return facts{}, err
 	}
 	f := facts{
 		hash:        hash,
+		fingerprint: fp,
 		size:        size,
 		capture:     ResolveCaptureTime(exif.Result{}, info),
 		mime:        mediaMIME(info.Key),
@@ -397,6 +408,9 @@ func (i *Indexer) gatherVideo(ctx context.Context, info storage.ObjectInfo) (fac
 	f.capture = ResolveVideoCaptureTime(probe, info)
 	f.durationMS = probe.DurationMS
 	f.exif.Camera = probe.Camera
+	if probe.Located {
+		f.exif.GPS = &db.GPS{Lat: probe.Lat, Lon: probe.Lon}
+	}
 
 	poster, err := video.Poster(ctx, path, probe)
 	if err != nil {
@@ -418,19 +432,38 @@ func (i *Indexer) localPath(ctx context.Context, key string) (string, bool) {
 }
 
 // hashStream reads the file once without holding it, which is what makes a
-// half-gigabyte clip indexable on the box.
-func (i *Indexer) hashStream(ctx context.Context, key string) (string, int64, error) {
+// half-gigabyte clip indexable on the box. The fingerprint is taken in the
+// same pass, so a clip is still read only once.
+func (i *Indexer) hashStream(ctx context.Context, key string) (hash, fp string, size int64, err error) {
 	rc, err := i.Store.Get(ctx, key)
 	if err != nil {
-		return "", 0, err
+		return "", "", 0, err
 	}
 	defer rc.Close()
 	h := sha256.New()
-	n, err := io.Copy(h, rc)
-	if err != nil {
-		return "", 0, err
+	counted := &countWriter{w: h}
+	tee := io.TeeReader(rc, counted)
+	fp, fpErr := fingerprint.Of(tee, key)
+	// Of reads to the end even when it cannot make sense of the file; this
+	// only finishes the job if the read itself failed part way.
+	if _, err := io.Copy(io.Discard, tee); err != nil {
+		return "", "", 0, err
 	}
-	return hex.EncodeToString(h.Sum(nil)), n, nil
+	if fpErr != nil && !errors.Is(fpErr, fingerprint.ErrMalformed) {
+		return "", "", 0, fpErr
+	}
+	return hex.EncodeToString(h.Sum(nil)), fp, counted.n, nil
+}
+
+type countWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // record resolves identity against the catalog and writes the row.
@@ -472,8 +505,15 @@ func (i *Indexer) record(ctx context.Context, info storage.ObjectInfo, pa pass, 
 				return false, err
 			}
 		}
-		if changed || existing.Storage.Path != key || existing.DeletedAt != nil || !unchangedOnDisk(existing, info) {
+		// What fingerprints added: the fingerprint itself, and a clip's
+		// location, which the catalog did not read before (ADR 0036).
+		learned := existing.Fingerprint != f.fingerprint || (existing.EXIF.GPS == nil && f.exif.GPS != nil)
+		if changed || learned || existing.Storage.Path != key || existing.DeletedAt != nil || !unchangedOnDisk(existing, info) {
 			applyCapture(existing, f.capture)
+			existing.Fingerprint = f.fingerprint
+			if existing.EXIF.GPS == nil {
+				existing.EXIF.GPS = f.exif.GPS
+			}
 			existing.Storage = ptr
 			existing.SizeBytes = f.size
 			existing.Kind = f.kind
@@ -495,6 +535,7 @@ func (i *Indexer) record(ctx context.Context, info storage.ObjectInfo, pa pass, 
 		DurationMS:  f.durationMS,
 		Storage:     ptr,
 		Hash:        f.hash,
+		Fingerprint: f.fingerprint,
 		SizeBytes:   f.size,
 		MIME:        f.mime,
 		Orientation: f.orientation,

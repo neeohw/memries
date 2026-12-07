@@ -128,7 +128,11 @@ On the last byte the file is finished:
    header (`upload.MatchesExtension`).
 2. A hash already live in `photos`: nothing is placed, the existing photo
    joins the Album, and the answer is 200 with that photo and
-   `duplicate: true`.
+   `duplicate: true`. The same goes for a live photo with the same
+   fingerprint, which is the same picture with other metadata, unless this
+   upload records a location that an uploaded copy lacks. Then the upload is
+   placed and the copy goes to the deleted items
+   ([0036](0036-one-photo-whatever-its-metadata.md)).
 3. Resolve the capture day, stamp the mtime, fsync, rename into
    `upload/YYYY/MM/DD/` — one atomic appearance.
 4. Index that one file with `memries-indexer --file <key>`: the per-file path,

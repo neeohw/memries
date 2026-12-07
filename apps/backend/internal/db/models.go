@@ -72,6 +72,10 @@ type Photo struct {
 	Thumbs     Thumbs     `json:"thumbs"`
 	ImportedAt time.Time  `json:"imported_at"`
 	DeletedAt  *time.Time `json:"deleted_at"`
+	// Fingerprint is what the file shows, without its metadata: one photo
+	// in two copies that differ only in EXIF shares it (ADR 0036). Empty for
+	// formats it is not computed for.
+	Fingerprint string `json:"-"`
 }
 
 type User struct {
