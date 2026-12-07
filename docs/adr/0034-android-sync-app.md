@@ -89,6 +89,12 @@ call. Only live photos count: a photo in the deleted items is not known,
 because the duplicate check on arrival ignores it too and the two must agree.
 A trashed photo sent from the phone's history therefore comes back.
 
+`known` matches whole-file hashes only. A copy of a photo that differs in its
+metadata, such as the location-less copy a browser upload from the same phone
+made, is not known. It is sent once and then recognised on arrival by its
+fingerprint, where the app's original, which has the location, replaces that
+copy ([0036](0036-one-photo-whatever-its-metadata.md)).
+
 ### Transport
 
 The resumable protocol, unchanged: 4 MiB chunks, resume from the server's

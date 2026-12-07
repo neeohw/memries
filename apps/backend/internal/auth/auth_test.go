@@ -177,6 +177,39 @@ func TestMiddlewareRefusesIdentityFromAnUntrustedPeer(t *testing.T) {
 	}
 }
 
+// The peer is the connection, never a header. nginx names the browser in
+// X-Real-IP and X-Forwarded-For; reading those would refuse the proxy, and
+// would let a client that reaches the server directly pose as the proxy.
+func TestTrustedPeerIsTheConnectionNotAForwardingHeader(t *testing.T) {
+	a := testAuth(t, newMemUsers(), func(c *config.Config) {
+		c.Auth.TrustedProxyIPs = []string{"127.0.0.1"}
+	})
+	h, _ := seen(a)
+
+	for _, tc := range []struct {
+		name string
+		from string
+		says string
+		want int
+	}{
+		{"the proxy, forwarding a browser", "127.0.0.1:4321", "192.168.68.65", http.StatusOK},
+		{"a browser, naming the proxy", "192.168.68.65:4321", "127.0.0.1", http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/photos", nil)
+			req.Header.Set("Remote-Email", "you@example.com")
+			req.Header.Set("X-Real-IP", tc.says)
+			req.Header.Set("X-Forwarded-For", tc.says)
+			req.RemoteAddr = tc.from
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != tc.want {
+				t.Fatalf("status %d, want %d", w.Code, tc.want)
+			}
+		})
+	}
+}
+
 func TestNewRefusesWithoutAMode(t *testing.T) {
 	cfg := &config.Config{}
 	if _, err := New(cfg, newMemUsers(), nil); err == nil {

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -54,6 +55,11 @@ type Info struct {
 	TakenAt      time.Time
 	// Camera is make + model where the file says.
 	Camera string
+	// Located says Lat and Lon are where it was shot. A phone writes that in
+	// the container (moov/udta), and a copy handed to an app without the
+	// location permission has it zeroed, which reads as not located.
+	Located  bool
+	Lat, Lon float64
 }
 
 // IsVideo reports whether key names a video this indexer handles.
@@ -172,7 +178,31 @@ func parseProbe(raw []byte) (Info, error) {
 	}
 	applyCreation(&info, p.Format.Tags)
 	info.Camera = camera(p.Format.Tags)
+	info.Lat, info.Lon, info.Located = location(p.Format.Tags)
 	return info, nil
+}
+
+// iso6709 is the start of an ISO 6709 point, "+51.0543+003.7174+012.000/":
+// latitude and longitude, each with its sign. Altitude is not needed.
+var iso6709 = regexp.MustCompile(`^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)`)
+
+// location reads where a clip was shot. Android writes it as ©xyz, which
+// ffprobe names "location"; an iPhone as the QuickTime key. Zero on both
+// axes is a zeroed field, not a place in the Gulf of Guinea.
+func location(tags map[string]string) (lat, lon float64, ok bool) {
+	for _, k := range []string{"com.apple.quicktime.location.ISO6709", "location", "location-eng"} {
+		m := iso6709.FindStringSubmatch(strings.TrimSpace(tags[k]))
+		if m == nil {
+			continue
+		}
+		la, err1 := strconv.ParseFloat(m[1], 64)
+		lo, err2 := strconv.ParseFloat(m[2], 64)
+		if err1 != nil || err2 != nil || (la == 0 && lo == 0) || la < -90 || la > 90 || lo < -180 || lo > 180 {
+			continue
+		}
+		return la, lo, true
+	}
+	return 0, 0, false
 }
 
 func millis(s string) int64 {

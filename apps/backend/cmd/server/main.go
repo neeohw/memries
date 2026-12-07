@@ -131,6 +131,15 @@ func main() {
 		ThumbRoot: tg.Root(), Exiftool: exiftool, Log: log,
 	}
 	go edits.RunJanitor(ctx)
+	// An upload that says where it was taken replaces an uploaded copy that
+	// showed the same and did not; the copy goes to the deleted items
+	// (ADR 0036).
+	uploads.Retire = func(ctx context.Context, key string) error {
+		if _, refused := edits.Delete(ctx, []string{key}); len(refused) > 0 {
+			return errors.New(refused[0].Reason)
+		}
+		return nil
+	}
 	apiH := &api.API{
 		DB:          dbc,
 		Store:       store,
@@ -150,7 +159,12 @@ func main() {
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
+	// No middleware.RealIP. It rewrites RemoteAddr from X-Real-IP or
+	// X-Forwarded-For, and auth.trusted_proxy_ips is checked against
+	// RemoteAddr: behind nginx every request then looked like the browser and
+	// was refused, and a client reaching this port directly could name the
+	// proxy's address in a header and pass. The connection's peer is the only
+	// address worth trusting; the client's is in the web server's own log.
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	// Every request is bounded at 30s, except a folder dry run and an

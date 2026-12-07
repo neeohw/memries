@@ -37,11 +37,20 @@ library:
   # Thumbnails are a regenerable cache, so this belongs on the roomiest disk.
   cache: /var/cache/memries/thumbs
 
+# Who is asking. Memries authenticates nobody (ADR 0032): a forward-auth
+# proxy in front does, and passes the email in a request header. The shipped
+# nginx config strips those headers, so until tinyauth (or another proxy) is
+# set up nobody gets in — which is the right failure. INSTALL.md has the
+# whole setup; docs/tinyauth.md the reasoning.
+auth:
+  mode: proxy
+  # nginx on this machine is the only peer allowed to assert an identity.
+  trusted_proxy_ips:
+    - 127.0.0.1
+    - ::1
+
 admins:
   # Who may add, edit, remove and scan folders. Everyone else can only browse.
+  # Matched against the email the proxy asserts.
   emails:
     - admin@example.com
-  # Fills an empty password on a fresh install only, so changing the password
-  # later is not undone by a restart. Change this before first start, then
-  # delete the line once you have signed in.
-  bootstrap_password: "change-me"

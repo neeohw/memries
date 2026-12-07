@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -172,7 +173,7 @@ func Parse(r io.Reader) (Result, error) {
 	if tag, err := x.Get(goexif.ExposureTime); err == nil {
 		res.EXIF.Shutter = tag.String()
 	}
-	if lat, lon, err := x.LatLong(); err == nil {
+	if lat, lon, err := x.LatLong(); err == nil && Plausible(lat, lon) {
 		res.EXIF.GPS = &db.GPS{Lat: lat, Lon: lon}
 	}
 	return res, nil
@@ -219,4 +220,18 @@ func readCaptureClock(x *goexif.Exif, raw []byte) (local string, taken time.Time
 		taken = UTCFromLocal(local, offset)
 	}
 	return local, taken, offset
+}
+
+// Plausible says a coordinate pair is a place. Android hands an app without
+// the location permission a copy whose GPS values are zeroed, denominators
+// included: goexif reads those as 0/0, which is NaN, and a zeroed field that
+// does parse is 0,0. Neither is where a photo was taken (ADR 0036).
+func Plausible(lat, lon float64) bool {
+	if math.IsNaN(lat) || math.IsNaN(lon) || math.IsInf(lat, 0) || math.IsInf(lon, 0) {
+		return false
+	}
+	if lat == 0 && lon == 0 {
+		return false
+	}
+	return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180
 }

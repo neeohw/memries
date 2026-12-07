@@ -252,6 +252,49 @@ func (s *Store) GetPhotoByHash(ctx context.Context, hash string) (*Photo, error)
 		 LIMIT 1`, "", hash)
 }
 
+// GetPhotoByFingerprint finds a live Photo that shows what fingerprint
+// describes, whatever its metadata says (ADR 0036). The oldest wins, so the
+// answer is stable while copies come and go. An empty fingerprint matches
+// nothing: it means "not computed", not "no content".
+func (s *Store) GetPhotoByFingerprint(ctx context.Context, fingerprint string) (*Photo, error) {
+	if fingerprint == "" {
+		return nil, ErrNotFound
+	}
+	return s.readPhoto(ctx,
+		`SELECT `+photoColumns+favoriteExpr+` FROM photos
+		 WHERE fingerprint = ? AND deleted_at IS NULL
+		 ORDER BY imported_at, key
+		 LIMIT 1`, "", fingerprint)
+}
+
+// MovePhotoMemberships hands from's Album places and every reader's heart to
+// to, for a copy that replaces another (ADR 0036). A place or a heart to
+// already has is kept as it is, and from is left in no Album and in nobody's
+// favorites.
+func (s *Store) MovePhotoMemberships(ctx context.Context, from, to string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		for _, q := range []string{
+			`INSERT INTO album_photos (album_key, photo_key, added_at)
+			 SELECT album_key, ?, added_at FROM album_photos WHERE photo_key = ?
+			 ON CONFLICT DO NOTHING`,
+			`DELETE FROM album_photos WHERE photo_key = ?`,
+			`INSERT INTO favorites (user_key, photo_key, created_at)
+			 SELECT user_key, ?, created_at FROM favorites WHERE photo_key = ?
+			 ON CONFLICT DO NOTHING`,
+			`DELETE FROM favorites WHERE photo_key = ?`,
+		} {
+			args := []any{to, from}
+			if strings.HasPrefix(strings.TrimSpace(q), "DELETE") {
+				args = []any{from}
+			}
+			if _, err := tx.ExecContext(ctx, s.rebind(q), args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func (s *Store) GetPhotoByPath(ctx context.Context, path string) (*Photo, error) {
 	return s.readPhoto(ctx,
 		`SELECT `+photoColumns+favoriteExpr+` FROM photos
@@ -285,7 +328,7 @@ func (s *Store) UpdateIndexedPhoto(ctx context.Context, p *Photo) error {
 		  exif_camera = ?, exif_lens = ?, exif_iso = ?, exif_f_number = ?,
 		  exif_shutter = ?, exif_gps_lat = ?, exif_gps_lon = ?,
 		  thumb_256 = ?, thumb_512 = ?, thumb_1024 = ?, thumb_2048 = ?,
-		  deleted_at = NULL
+		  fingerprint = ?, deleted_at = NULL
 		WHERE key = ?`,
 		micros(p.TakenAt), p.TakenAtLocal, p.TakenAtSource, p.TZOffset,
 		p.Storage.Backend, p.Storage.Path, p.Storage.Bucket, nullMicros(p.Storage.ModTime),
@@ -294,7 +337,7 @@ func (s *Store) UpdateIndexedPhoto(ctx context.Context, p *Photo) error {
 		p.EXIF.Camera, p.EXIF.Lens, p.EXIF.ISO, p.EXIF.FNum,
 		p.EXIF.Shutter, lat, lon,
 		p.Thumbs.S256, p.Thumbs.S512, p.Thumbs.S1024, p.Thumbs.S2048,
-		p.Key)
+		p.Fingerprint, p.Key)
 	return err
 }
 

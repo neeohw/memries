@@ -136,3 +136,83 @@ func TestKnownHashesNamesOnlyLivePhotos(t *testing.T) {
 		t.Fatalf("no hashes: want an empty list, got %v, %v", got, err)
 	}
 }
+
+func TestGetPhotoByFingerprintFindsTheOldestLiveCopy(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	old := photo("old", "2026-10-25T14:26:10", func(p *Photo) {
+		p.Hash, p.Fingerprint = "aa", "ff"
+		p.ImportedAt = time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
+	})
+	gone := photo("gone", "2026-10-25T14:26:10", func(p *Photo) {
+		p.Hash, p.Fingerprint = "bb", "ff"
+		p.ImportedAt = time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC)
+	})
+	blank := photo("blank", "2026-10-25T14:26:10", func(p *Photo) { p.Hash = "cc" })
+	mustUpsert(t, s, old, gone, blank)
+	if err := s.SoftDeletePhoto(ctx, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetPhotoByFingerprint(ctx, "ff")
+	if err != nil || got.Key != "old" || got.Fingerprint != "ff" {
+		t.Fatalf("want old, got %+v, %v", got, err)
+	}
+	// No fingerprint is "not computed", never a match for every such row.
+	if _, err := s.GetPhotoByFingerprint(ctx, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("empty fingerprint: want ErrNotFound, got %v", err)
+	}
+}
+
+func TestMovePhotoMembershipsHandsAlbumsAndHeartsOver(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	mustUpsert(t, s,
+		photo("poor", "2026-10-25T14:26:10", func(p *Photo) { p.Hash = "aa" }),
+		photo("rich", "2026-10-25T14:26:10", func(p *Photo) { p.Hash = "bb" }))
+	me, err := s.UpsertUserByEmail(ctx, "me@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	you, err := s.UpsertUserByEmail(ctx, "you@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	both, err := s.CreateAlbumWithPhotos(ctx, me.Key, "both", []string{"poor", "rich"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	only, err := s.CreateAlbumWithPhotos(ctx, me.Key, "only poor", []string{"poor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []struct{ user, photo string }{{me.Key, "poor"}, {you.Key, "poor"}, {you.Key, "rich"}} {
+		if _, err := s.SetFavorite(ctx, f.user, f.photo, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := s.MovePhotoMemberships(ctx, "poor", "rich"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, a := range []*AlbumView{both, only} {
+		d, err := s.GetAlbumView(ctx, me.Key, a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(d.Photos) != 1 || d.Photos[0].Key != "rich" {
+			t.Fatalf("album %s: want [rich], got %d photos", a.Name, len(d.Photos))
+		}
+	}
+	for _, u := range []string{me.Key, you.Key} {
+		for key, want := range map[string]bool{"rich": true, "poor": false} {
+			p, err := s.GetPhoto(ctx, u, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Favorite != want {
+				t.Fatalf("%s favorite of %s: %v, want %v", u, key, p.Favorite, want)
+			}
+		}
+	}
+}

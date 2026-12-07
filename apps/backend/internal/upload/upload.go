@@ -23,6 +23,7 @@ import (
 
 	"github.com/memries/memries/internal/db"
 	"github.com/memries/memries/internal/exif"
+	"github.com/memries/memries/internal/fingerprint"
 	"github.com/memries/memries/internal/index"
 	"github.com/memries/memries/internal/sources"
 	"github.com/memries/memries/internal/storage"
@@ -76,6 +77,8 @@ type Catalog interface {
 	StartUploadSession(ctx context.Context, ownerID, session string) (string, error)
 	AddToUploadAlbum(ctx context.Context, albumKey, photoKey string) error
 	KnownHashes(ctx context.Context, hashes []string) ([]string, error)
+	GetPhotoByFingerprint(ctx context.Context, fingerprint string) (*db.Photo, error)
+	MovePhotoMemberships(ctx context.Context, from, to string) error
 }
 
 // FileIndexer indexes exactly the given keys: index.ExecRunner.
@@ -120,6 +123,11 @@ type Service struct {
 	FreeSpace func(dir string) (uint64, error)
 	// Probe overrides ffprobe; tests set it.
 	Probe func(ctx context.Context, path string) (video.Info, error)
+	// Retire moves a photo to the deleted items: library.Service.Delete.
+	// An upload that carries the location a copy already in the library
+	// lacks takes that copy's place, and the copy goes here (ADR 0036). Nil
+	// leaves the copy where it is.
+	Retire func(ctx context.Context, key string) error
 
 	// place serialises choosing a free name and renaming into it, so two
 	// uploads of IMG_0001.jpg for the same day cannot pick the same name.
@@ -192,7 +200,28 @@ func (s *Service) finish(ctx context.Context, m *pending, tmp, hash string) (Res
 	if modified.IsZero() {
 		modified = time.Now()
 	}
-	capture := s.captureTime(ctx, tmp, name, modified)
+	d := s.describe(ctx, tmp, name, modified)
+	capture := d.capture
+
+	// Not these bytes, but perhaps this photo with other metadata: in
+	// practice a copy Android handed out with the location zeroed (ADR
+	// 0036). The copy with a location is the one to keep. If the library's
+	// has one, or this upload has none, the library's stands — and so does
+	// one in any Folder but this one: an upload replaces an upload, never a
+	// file in a Folder the admin manages.
+	var poorer *db.Photo
+	if same, err := s.Catalog.GetPhotoByFingerprint(ctx, d.fingerprint); err == nil {
+		uploaded := strings.HasPrefix(same.Storage.Path, m.Folder+"/")
+		if !d.located || located(same.EXIF.GPS) || !uploaded {
+			if err := s.addToAlbum(ctx, album, same.Key); err != nil {
+				return Result{}, err
+			}
+			return Result{Photo: same.Key, TakenAtLocal: same.TakenAtLocal, Duplicate: true}, nil
+		}
+		poorer = same
+	} else if !errors.Is(err, db.ErrNotFound) {
+		return Result{}, err
+	}
 	// Stamped with the browser's time, so a later full scan of a file with
 	// no EXIF resolves the same day this one is filed under.
 	if err := os.Chtimes(tmp, modified, modified); err != nil {
@@ -246,6 +275,9 @@ func (s *Service) finish(ctx context.Context, m *pending, tmp, hash string) (Res
 	}
 	if err := s.addToAlbum(ctx, album, p.Key); err != nil {
 		return Result{}, err
+	}
+	if poorer != nil && poorer.Key != p.Key {
+		s.supersede(ctx, poorer, p)
 	}
 	s.log().Info("uploaded", "key", key, "photo", p.Key, "owner", m.Owner)
 	return Result{Photo: p.Key, Path: rel, TakenAtLocal: p.TakenAtLocal}, nil
@@ -305,8 +337,23 @@ func syncFile(name string) error {
 
 // captureTime resolves the day a file is filed under the way the indexer
 // will: EXIF or a video's own tags, then the browser's modification time.
-func (s *Service) captureTime(ctx context.Context, tmp, name string, modified time.Time) index.Capture {
+// described is what finish needs to know about a file before placing it.
+type described struct {
+	capture index.Capture
+	// fingerprint is what it shows without its metadata, "" when not
+	// computed for its format (ADR 0036).
+	fingerprint string
+	// located says it records where it was taken.
+	located bool
+}
+
+func (s *Service) describe(ctx context.Context, tmp, name string, modified time.Time) described {
 	info := storage.ObjectInfo{Key: name, ModTime: modified}
+	var d described
+	if f, err := os.Open(tmp); err == nil {
+		d.fingerprint, _ = fingerprint.Of(f, name)
+		f.Close()
+	}
 	if video.IsVideo(name) {
 		probe := s.Probe
 		if probe == nil {
@@ -315,16 +362,51 @@ func (s *Service) captureTime(ctx context.Context, tmp, name string, modified ti
 		v, err := probe(ctx, tmp)
 		if err != nil {
 			s.log().Warn("probe upload", "name", name, "err", err)
-			return index.ResolveCaptureTime(exif.Result{}, info)
+			d.capture = index.ResolveCaptureTime(exif.Result{}, info)
+			return d
 		}
-		return index.ResolveVideoCaptureTime(v, info)
+		d.capture = index.ResolveVideoCaptureTime(v, info)
+		d.located = v.Located
+		return d
 	}
 	data, err := os.ReadFile(tmp)
 	if err != nil {
-		return index.ResolveCaptureTime(exif.Result{}, info)
+		d.capture = index.ResolveCaptureTime(exif.Result{}, info)
+		return d
 	}
 	ex, _ := exif.ParseAny(data)
-	return index.ResolveCaptureTime(ex, info)
+	d.capture = index.ResolveCaptureTime(ex, info)
+	d.located = located(ex.EXIF.GPS)
+	return d
+}
+
+// located says a position is somewhere. A zeroed GPS block reads as 0,0,
+// which is the copy Android hands out, not a photo taken off Ghana.
+func located(g *db.GPS) bool {
+	return g != nil && exif.Plausible(g.Lat, g.Lon)
+}
+
+// supersede gives the new upload the place of a copy that showed the same
+// but did not say where it was taken: its Albums and hearts, and then the
+// copy goes to the deleted items, where an admin can still restore it for
+// sixty days (ADR 0036). Neither step can fail the upload, which is filed
+// by now; a copy left behind is a duplicate, not a loss.
+func (s *Service) supersede(ctx context.Context, poorer, richer *db.Photo) {
+	if err := s.Catalog.MovePhotoMemberships(ctx, poorer.Key, richer.Key); err != nil {
+		s.log().Warn("move albums and favorites to the copy with a location",
+			"from", poorer.Key, "to", richer.Key, "err", err)
+		return
+	}
+	if s.Retire == nil {
+		return
+	}
+	if err := s.Retire(ctx, poorer.Key); err != nil {
+		s.log().Warn("retire the copy without a location", "photo", poorer.Key,
+			"path", poorer.Storage.Path, "err", err)
+		return
+	}
+	s.log().Info("replaced a copy without a location", "old", poorer.Key,
+		"path", poorer.Storage.Path, "new", richer.Key)
 }
 
 // moveIn renames tmp into dir under name, or name-2, name-3… when a
