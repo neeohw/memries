@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import type { FolderPreview as Preview, Source, SourceInput, SourceType } from '../models/source';
 import { ExcludeEditor, withPendingPattern } from './ExcludeEditor';
@@ -91,6 +91,7 @@ export function SourcesView({
   scanFailuresLoading,
   scanFailuresError,
   onShowScanFailures,
+  footer,
 }: {
   sources: Source[];
   /** Server folders a local Source may sit under (ADR 0013). */
@@ -111,6 +112,8 @@ export function SourcesView({
   scanFailuresLoading?: boolean;
   scanFailuresError?: boolean;
   onShowScanFailures?: (open: boolean) => void;
+  /** Below the folders, inside the page's scroll: the deleted items' tile. */
+  footer?: ReactNode;
 }) {
   const { t: tr } = useI18n();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -203,6 +206,7 @@ export function SourcesView({
             ),
           )}
         </ul>
+        {footer}
       </div>
     </div>
   );

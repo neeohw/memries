@@ -15,6 +15,8 @@ export interface SelectionApi {
   /** Selected ids in library order. */
   ids: string[];
   toggle: (id: string, opts?: { shiftKey?: boolean }) => void;
+  /** Selects every loaded photo. */
+  selectAll: () => void;
   clear: () => void;
 }
 
@@ -24,6 +26,7 @@ const INERT: SelectionApi = {
   count: 0,
   ids: [],
   toggle: () => {},
+  selectAll: () => {},
   clear: () => {},
 };
 
@@ -57,6 +60,8 @@ export function useSelectionState(orderedIds: readonly string[]): SelectionApi {
     [anchor, orderedIds],
   );
 
+  const selectAll = useCallback(() => setSelected(new Set(orderedIds)), [orderedIds]);
+
   const clear = useCallback(() => {
     setSelected(EMPTY_SELECTION);
     setAnchor(null);
@@ -69,9 +74,10 @@ export function useSelectionState(orderedIds: readonly string[]): SelectionApi {
       count: selected.size,
       ids: orderedSelection(selected, orderedIds),
       toggle,
+      selectAll,
       clear,
     }),
-    [clear, orderedIds, selected, toggle],
+    [clear, orderedIds, selectAll, selected, toggle],
   );
 }
 

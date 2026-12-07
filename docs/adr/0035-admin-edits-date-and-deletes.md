@@ -96,14 +96,18 @@ that says how many and that they can be restored for 60 days.
 - **No scan walks into it.** A directory named `.memries-trash` is skipped at
   any depth, the way an exclude is, so a Folder inside another never indexes
   the other's trash.
-- **Deleted items** is a section of the Folders page behind the gear
-  ([0024](0024-admin-area.md)): each photo with the days until it goes for
-  good, and *Restore*. Restore moves the
+- **Deleted items** is a tile on the Folders page behind the gear
+  ([0024](0024-admin-area.md)), drawn like an Album's card. It opens a grid
+  like an Album's, where a tap selects rather than opens, because the file
+  has left its Folder. *Select all*, *Restore* and *Delete now* act on the
+  selection, one item per request in turn. The page says when the oldest
+  item goes. Restore moves the
   file back to its path — refusing if something now lives there — and indexes
   it, which brings the row back with its key, favorites and Albums.
 - **After 60 days** the file is removed from disk, then its thumbnails and
   its row. The server looks once an hour and when it starts. *Delete now* on
-  the page does the same for one item at once, after a second confirmation.
+  the page does the same for the selected items at once, after a second
+  confirmation.
 
 A photo in a WebDAV Folder cannot be moved — the backend is read-only — so it
 cannot be deleted or re-dated from here. The server's user must be able to

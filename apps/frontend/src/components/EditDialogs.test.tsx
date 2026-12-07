@@ -1,10 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { testPhoto } from '../test/fixtures';
 import { ConfirmDeleteDialog, DateDialog } from './EditDialogs';
 import { PhotoViewer } from './PhotoViewer';
 import { SelectionToolbar } from './SelectionToolbar';
-import { TrashView } from './TrashView';
+import { TrashCard, TrashPage } from './TrashView';
 
 describe('admin edits (ADR 0035)', () => {
   it('asks before deleting, counting the photos and naming the way back', () => {
@@ -111,34 +111,57 @@ describe('admin edits (ADR 0035)', () => {
     expect(onDelete).toHaveBeenCalled();
   });
 
-  it('lists deleted items with the days left, restores, and asks twice before deleting for good', async () => {
-    const photo = testPhoto({ id: 'p1' });
-    const onRestore = vi.fn().mockResolvedValue(undefined);
-    const onPurge = vi.fn().mockResolvedValue(undefined);
+  it('shows deleted items as one tile that opens', () => {
+    const onOpen = vi.fn();
+    const item = {
+      photo: testPhoto({ id: 'p1' }),
+      fromPath: 'phone/a.jpg',
+      trashedAt: '2025-12-02T00:00:00Z',
+      daysLeft: 30,
+    };
     render(
-      <TrashView
-        items={[
-          {
-            photo,
-            fromPath: 'phone/IMG-20240504-WA0001.jpg',
-            trashedAt: '2025-12-02T00:00:00Z',
-            daysLeft: 30,
-          },
-        ]}
+      <TrashCard
+        items={[item, { ...item, photo: testPhoto({ id: 'p2' }) }]}
+        loading={false}
+        onOpen={onOpen}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open deleted items, 2 items' }));
+    expect(onOpen).toHaveBeenCalled();
+  });
+
+  it('restores a selection, and asks twice before deleting one for good', async () => {
+    const items = ['p1', 'p2', 'p3'].map((id, i) => ({
+      photo: testPhoto({ id }),
+      fromPath: `phone/${id}.jpg`,
+      trashedAt: '2025-12-02T00:00:00Z',
+      daysLeft: 30 - i,
+    }));
+    const done = { done: 1, failed: [] };
+    const onRestore = vi.fn().mockResolvedValue(done);
+    const onPurge = vi.fn().mockResolvedValue(done);
+    render(
+      <TrashPage
+        items={items}
         loading={false}
         loadError={false}
+        onBack={() => {}}
         onRestore={onRestore}
         onPurge={onPurge}
       />,
     );
-    expect(screen.getByText('phone/IMG-20240504-WA0001.jpg')).toBeTruthy();
-    expect(screen.getByText(/Removed in 30 days/)).toBeTruthy();
+    expect(screen.getByText(/The oldest goes in 28 days/)).toBeTruthy();
+    const boxes = () => screen.getAllByRole('checkbox');
+    fireEvent.click(boxes()[0]);
+    fireEvent.click(boxes()[2]);
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
-    expect(onRestore).toHaveBeenCalledWith('p1');
-    await screen.findByRole('button', { name: 'Delete now' });
+    expect(onRestore).toHaveBeenCalledWith(expect.objectContaining({ ids: ['p1', 'p3'] }));
+    await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete now' }));
     expect(onPurge).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete for good' }));
-    expect(onPurge).toHaveBeenCalledWith('p1');
+    expect(onPurge).toHaveBeenCalledWith(expect.objectContaining({ ids: ['p1', 'p2', 'p3'] }));
   });
 });
