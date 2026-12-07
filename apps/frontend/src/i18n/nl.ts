@@ -325,20 +325,34 @@ export const nl: Messages = {
   trash: {
     heading: 'Verwijderde items',
     intro:
-      'Verwijderde foto’s blijven hier {days} dagen staan en worden daarna van de schijf gewist.',
+      'Verwijderde foto’s blijven hier {days} dagen staan en worden daarna van de schijf gewist. Tik op foto’s om ze te selecteren.',
+    soonest: {
+      one: 'De oudste gaat over {count} dag.',
+      other: 'De oudste gaat over {count} dagen.',
+    },
+    soonestToday: 'De oudste gaat vandaag.',
+    items: {
+      one: '{count} verwijderd item',
+      other: '{count} verwijderde items',
+    },
+    open: 'Verwijderde items openen, {count}',
+    back: 'Terug naar mappen',
+    toolbar: 'Geselecteerde verwijderde items',
+    selectAll: 'Alles selecteren',
     empty: 'Niets verwijderd.',
     loadError: 'De verwijderde items konden niet worden geladen.',
     restore: 'Terugzetten',
-    restoring: 'Terugzetten…',
+    restoring: '{done} van {count} teruggezet…',
     purge: 'Nu verwijderen',
+    purging: '{done} van {count} verwijderd…',
     purgeConfirm: 'Definitief verwijderen',
-    purgeQuestion: 'Dit wist het bestand van de schijf. Dat kan niet ongedaan worden gemaakt.',
-    expires: {
-      one: 'Gewist over {count} dag',
-      other: 'Gewist over {count} dagen',
+    purgeQuestion: 'Dit wist de bestanden van de schijf. Dat kan niet ongedaan worden gemaakt.',
+    failed: {
+      one: '{count} lukte niet: {message}',
+      other: '{count} lukten niet, de eerste: {message}',
     },
-    expiresToday: 'Wordt vandaag gewist',
   },
+
   errors: {
     generic: 'Er ging iets mis.',
   },

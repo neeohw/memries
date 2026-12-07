@@ -12,11 +12,11 @@ import { PhotoViewer } from './components/PhotoViewer';
 import { enterFullscreen, exitFullscreen, wantsFullscreenViewer } from './lib/fullscreen';
 import { SourcesView } from './components/SourcesView';
 import { ConfirmDeleteDialog, DateDialog } from './components/EditDialogs';
-import { TrashView } from './components/TrashView';
+import { TrashCard, TrashPage } from './components/TrashView';
 import {
   useDeletePhotos,
-  usePurgePhoto,
-  useRestorePhoto,
+  usePurgePhotos,
+  useRestorePhotos,
   useSetPhotoDate,
   useTrash,
 } from './hooks/useEdits';
@@ -189,8 +189,9 @@ function Library() {
   const trashQuery = useTrash(admin && tab === 'folders');
   const deleteMutation = useDeletePhotos();
   const dateMutation = useSetPhotoDate();
-  const restoreMutation = useRestorePhoto();
-  const purgeMutation = usePurgePhoto();
+  const restoreMutation = useRestorePhotos();
+  const purgeMutation = usePurgePhotos();
+  const [trashOpen, setTrashOpen] = useState(false);
   const [deleting, setDeleting] = useState<{
     ids: string[];
     kind: MediaKind;
@@ -331,6 +332,7 @@ function Library() {
     }
     setTab(next);
     if (next !== 'albums') setSelectedAlbumId(null);
+    setTrashOpen(false);
   };
 
   const showGallery = !indexVisible || canLeaveIndex;
@@ -402,7 +404,7 @@ function Library() {
               saving={savingLocale}
             />
           )}
-          {tab === 'folders' && admin && (
+          {tab === 'folders' && admin && !trashOpen && (
             <SourcesView
               sources={sourcesQuery.data?.sources ?? []}
               roots={sourcesQuery.data?.roots ?? []}
@@ -423,15 +425,35 @@ function Library() {
               scanFailuresLoading={scanFailures.isPending && showScanFailures}
               scanFailuresError={scanFailures.isError}
               onShowScanFailures={setShowScanFailures}
+              footer={
+                <section aria-labelledby="trash-heading" className="mt-8">
+                  <h2
+                    id="trash-heading"
+                    className="mb-3 font-display text-lg font-semibold tracking-tight text-plum"
+                  >
+                    {t('trash.heading')}
+                  </h2>
+                  <ul className="grid list-none grid-cols-2 gap-3 p-0 min-[800px]:grid-cols-3 min-[1280px]:grid-cols-4 min-[1600px]:grid-cols-5 min-[2000px]:grid-cols-6">
+                    <li>
+                      <TrashCard
+                        items={trashQuery.data ?? []}
+                        loading={trashQuery.isLoading}
+                        onOpen={() => setTrashOpen(true)}
+                      />
+                    </li>
+                  </ul>
+                </section>
+              }
             />
           )}
-          {tab === 'folders' && admin && (
-            <TrashView
+          {tab === 'folders' && admin && trashOpen && (
+            <TrashPage
               items={trashQuery.data ?? []}
               loading={trashQuery.isLoading}
               loadError={trashQuery.isError}
-              onRestore={(id) => restoreMutation.mutateAsync(id)}
-              onPurge={(id) => purgeMutation.mutateAsync(id)}
+              onBack={() => setTrashOpen(false)}
+              onRestore={(batch) => restoreMutation.mutateAsync(batch)}
+              onPurge={(batch) => purgeMutation.mutateAsync(batch)}
             />
           )}
           {tab === 'albums' && selectedAlbumId && (

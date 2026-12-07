@@ -335,19 +335,33 @@ export const en = {
   },
   trash: {
     heading: 'Deleted items',
-    intro: 'Deleted photos stay here for {days} days, then they are removed from the disk.',
+    intro:
+      'Deleted photos stay here for {days} days, then they are removed from the disk. Tap photos to select them.',
+    soonest: {
+      one: 'The oldest goes in {count} day.',
+      other: 'The oldest goes in {count} days.',
+    },
+    soonestToday: 'The oldest goes today.',
+    items: {
+      one: '{count} item',
+      other: '{count} items',
+    },
+    open: 'Open deleted items, {count}',
+    back: 'Back to folders',
+    toolbar: 'Selected deleted items',
+    selectAll: 'Select all',
     empty: 'Nothing deleted.',
     loadError: 'Could not load the deleted items.',
     restore: 'Restore',
-    restoring: 'Restoring…',
+    restoring: 'Restoring {done} of {count}…',
     purge: 'Delete now',
+    purging: 'Deleting {done} of {count}…',
     purgeConfirm: 'Delete for good',
-    purgeQuestion: 'This removes the file from the disk. It cannot be undone.',
-    expires: {
-      one: 'Removed in {count} day',
-      other: 'Removed in {count} days',
+    purgeQuestion: 'This removes the files from the disk. It cannot be undone.',
+    failed: {
+      one: '{count} did not work: {message}',
+      other: '{count} did not work, the first: {message}',
     },
-    expiresToday: 'Removed today',
   },
   errors: {
     generic: 'Something went wrong.',

@@ -44,10 +44,42 @@ export function useSetPhotoDate() {
   );
 }
 
-export function useRestorePhoto() {
-  return useLibraryMutation((id: string) => restorePhoto(id));
+/** What a run over several deleted items came to. */
+export interface EachResult {
+  done: number;
+  failed: { id: string; message: string }[];
 }
 
-export function usePurgePhoto() {
-  return useLibraryMutation((id: string) => purgePhoto(id));
+/**
+ * One request per item, in turn: the server restores or removes one file at a
+ * time, and a restore indexes the photo again, which is not something to ask
+ * of a single-board computer two hundred times at once. The library is
+ * refetched once, at the end, rather than after every item.
+ */
+async function each(
+  ids: string[],
+  action: (id: string) => Promise<void>,
+  onProgress?: (done: number) => void,
+): Promise<EachResult> {
+  const result: EachResult = { done: 0, failed: [] };
+  for (const id of ids) {
+    try {
+      await action(id);
+    } catch (err) {
+      result.failed.push({ id, message: err instanceof Error ? err.message : String(err) });
+    }
+    result.done += 1;
+    onProgress?.(result.done);
+  }
+  return result;
+}
+
+type Batch = { ids: string[]; onProgress?: (done: number) => void };
+
+export function useRestorePhotos() {
+  return useLibraryMutation(({ ids, onProgress }: Batch) => each(ids, restorePhoto, onProgress));
+}
+
+export function usePurgePhotos() {
+  return useLibraryMutation(({ ids, onProgress }: Batch) => each(ids, purgePhoto, onProgress));
 }
