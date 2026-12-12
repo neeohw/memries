@@ -2,11 +2,10 @@
 import { spawnSync } from 'node:child_process';
 import { createWriteStream, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, win32 as winPath } from 'node:path';
+import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { installLinux } from './install-linux.mjs';
-import { installWindows } from './install-windows.mjs';
 import {
   GO_VERSION,
   NODE_VERSION,
@@ -16,23 +15,10 @@ import {
   parseGoVersion,
 } from './versions.mjs';
 
-export function spawnToolOptions(platform = process.platform) {
-  return platform === 'win32' ? { shell: true } : {};
-}
-
-function commandVersion(cmd, args, spawnImpl, platform = process.platform) {
-  const result = spawnImpl(cmd, args, { encoding: 'utf8', ...spawnToolOptions(platform) });
+function commandVersion(cmd, args, spawnImpl) {
+  const result = spawnImpl(cmd, args, { encoding: 'utf8' });
   if ((result.status ?? 1) !== 0) return '';
   return String(result.stdout || result.stderr || '').trim();
-}
-
-export function goCommandCandidates(platform, env = process.env) {
-  const names = ['go'];
-  if (platform === 'win32') {
-    names.push(winPath.join(env.ProgramFiles || 'C:\\Program Files', 'Go', 'bin', 'go.exe'));
-    names.push(winPath.join('C:\\', 'Go', 'bin', 'go.exe'));
-  }
-  return names;
 }
 
 export function createDeps(overrides = {}) {
@@ -48,17 +34,13 @@ export function createDeps(overrides = {}) {
       return this.env.MEMRIES_TOOL_PREFIX || join(homedir(), '.local');
     },
     nodeVersion() {
-      return commandVersion('node', ['-v'], spawnImpl, this.platform());
+      return commandVersion('node', ['-v'], spawnImpl);
     },
     goVersion() {
-      for (const cmd of goCommandCandidates(this.platform(), this.env)) {
-        const text = commandVersion(cmd, ['version'], spawnImpl, this.platform());
-        if (text) return text;
-      }
-      return '';
+      return commandVersion('go', ['version'], spawnImpl);
     },
     pnpmVersion() {
-      return commandVersion('pnpm', ['-v'], spawnImpl, this.platform());
+      return commandVersion('pnpm', ['-v'], spawnImpl);
     },
     nodeOk() {
       return nodeSatisfies(this.nodeVersion());
@@ -71,25 +53,6 @@ export function createDeps(overrides = {}) {
     },
     pnpmFound() {
       return /^\d+\.\d+/.test(this.pnpmVersion());
-    },
-    wingetInstall(id, extraArgs = []) {
-      const result = spawnImpl(
-        'winget',
-        [
-          'install',
-          '--id',
-          id,
-          '-e',
-          '--accept-package-agreements',
-          '--accept-source-agreements',
-          '--disable-interactivity',
-          ...extraArgs,
-        ],
-        { encoding: 'utf8', stdio: 'inherit' },
-      );
-      if ((result.status ?? 1) !== 0) {
-        throw new Error(`winget install ${id} failed with status ${result.status}`);
-      }
     },
     async installTarball({ url, dest, strip }) {
       mkdirSync(dest, { recursive: true });
@@ -111,11 +74,7 @@ export function createDeps(overrides = {}) {
         this.log(`pnpm ${this.pnpmVersion()} already available; skipping corepack enable`);
         return;
       }
-      const spawnOpts = {
-        encoding: 'utf8',
-        stdio: 'inherit',
-        ...spawnToolOptions(this.platform()),
-      };
+      const spawnOpts = { encoding: 'utf8', stdio: 'inherit' };
       const enable = spawnImpl('corepack', ['enable'], spawnOpts);
       if ((enable.status ?? 1) !== 0) {
         const detail = enable.error?.message || `status ${enable.status}`;
@@ -139,13 +98,10 @@ export function createDeps(overrides = {}) {
 export async function main(argv = process.argv.slice(2), injected = {}) {
   const deps = createDeps(injected);
   const platform = deps.platform();
-  if (platform === 'win32') {
-    await installWindows(deps);
-  } else if (platform === 'linux' || platform === 'darwin') {
-    await installLinux(deps);
-  } else {
-    throw new Error(`Unsupported platform '${platform}'. Use Windows, Linux, or macOS.`);
+  if (platform !== 'linux' && platform !== 'darwin') {
+    throw new Error(`Unsupported platform '${platform}'. Use Linux or macOS.`);
   }
+  await installLinux(deps);
   deps.enableCorepack();
   deps.log('');
   deps.log('Toolchain ready. Next, from the Memries repo root:');

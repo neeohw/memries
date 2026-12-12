@@ -1,6 +1,5 @@
 .git
 .worktrees
-.cursor
 .claude
 data
 **/node_modules

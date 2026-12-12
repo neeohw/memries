@@ -7,41 +7,14 @@
 #   make db-clear          Delete the SQLite catalog; restart API
 #   make install-requirements  Host Node, Go, and corepack pnpm
 #   make e2e-wipe          Stop the e2e stack and delete its state
-#   make e2e-docker        Plan the one-stack e2e suite
-#   make e2e-docker FORCE=1
-#   make e2e-docker-force  Plan a fresh suite run
-#   make e2e-last-runs     Fail unless the suite last-run passed
 #
 # WIPE does not delete bind-mounted ./data/photos (or ./data/cache).
 # db-clear deletes only the catalog file, never photos or thumbs.
 
 COMPOSE ?= docker compose
-PWSH ?= powershell
+REQUIRE_ENV := test -f memries.yaml || { echo "Missing memries.yaml (copy memries.example.yaml; see README quick start)" >&2; exit 1; }
 
-# Override: make <target> SCRIPT_SHELL=unix|powershell
-ifeq ($(OS),Windows_NT)
-  SCRIPT_SHELL ?= powershell
-else
-  SCRIPT_SHELL ?= unix
-endif
-
-ifeq ($(SCRIPT_SHELL),powershell)
-  SCRIPT_EXT := ps1
-  SCRIPT_RUN := $(PWSH) -NoProfile -ExecutionPolicy Bypass -File
-else ifeq ($(SCRIPT_SHELL),unix)
-  SCRIPT_EXT := sh
-  SCRIPT_RUN :=
-else
-  $(error SCRIPT_SHELL must be 'unix' or 'powershell', got '$(SCRIPT_SHELL)')
-endif
-
-ifeq ($(OS),Windows_NT)
-  REQUIRE_ENV := $(PWSH) -NoProfile -Command "if (-not (Test-Path -LiteralPath memries.yaml)) { Write-Error 'Missing memries.yaml (copy memries.example.yaml; see README quick start)'; exit 1 }"
-else
-  REQUIRE_ENV := test -f memries.yaml || { echo "Missing memries.yaml (copy memries.example.yaml; see README quick start)" >&2; exit 1; }
-endif
-
-.PHONY: help up down down-wipe db-clear build build-pi build-deb build-apk e2e e2e-down e2e-wipe e2e-docker e2e-docker-force e2e-last-runs install-requirements
+.PHONY: help up down down-wipe db-clear build build-pi build-deb build-apk e2e e2e-down e2e-wipe install-requirements
 
 help:
 	$(info make up              Start the stack (docker compose up -d --build))
@@ -57,10 +30,6 @@ help:
 	$(info make e2e             Playwright BDD against the isolated memries-e2e stack)
 	$(info make e2e-down        Stop the isolated e2e stack; keep its state)
 	$(info make e2e-wipe        Stop it and delete its state)
-	$(info make e2e-docker      Plan the one-stack e2e suite)
-	$(info make e2e-docker FORCE=1)
-	$(info make e2e-docker-force  Plan a fresh suite run (refresh last-runs))
-	$(info make e2e-last-runs   Fail unless the suite last-run passed)
 	$(info                      Bind-mounted ./data/photos is not removed.)
 	@exit 0
 
@@ -81,11 +50,11 @@ down-wipe:
 db-clear:
 	$(REQUIRE_ENV)
 	$(COMPOSE) stop backend
-	$(SCRIPT_RUN) ./apps/scripts/db-clear/db-clear.$(SCRIPT_EXT)
+	./apps/scripts/db-clear/db-clear.sh
 	$(COMPOSE) start backend
 
 build-pi:
-	$(SCRIPT_RUN) ./apps/scripts/build-pi/build-pi.$(SCRIPT_EXT)
+	./apps/scripts/build-pi/build-pi.sh
 
 # The frontend first: the package carries the built interface, and a stale
 # dist/ ships an old UI beside a new server with nothing to say so.
@@ -96,15 +65,15 @@ build-pi:
 build-deb:
 	pnpm --filter @memries/frontend build
 	$(MAKE) build-pi
-	$(SCRIPT_RUN) ./apps/scripts/build-deb/build-deb.$(SCRIPT_EXT) $(if $(VERSION),--version $(VERSION))
+	./apps/scripts/build-deb/build-deb.sh $(if $(VERSION),--version $(VERSION))
 
 # The Android sync app (ADR 0034), unit tests included. KEYSTORE is a folder
 # outside the repository holding keystore.properties and the key.
 build-apk:
-	$(SCRIPT_RUN) ./apps/scripts/build-apk/build-apk.$(SCRIPT_EXT) $(if $(KEYSTORE),--keystore $(KEYSTORE))
+	./apps/scripts/build-apk/build-apk.sh $(if $(KEYSTORE),--keystore $(KEYSTORE))
 
 install-requirements:
-	$(SCRIPT_RUN) ./apps/scripts/install-requirements/install-requirements.$(SCRIPT_EXT)
+	./apps/scripts/install-requirements/install-requirements.sh
 
 build:
 	pnpm exec turbo run build
@@ -126,17 +95,3 @@ e2e-down:
 e2e-wipe:
 	$(REQUIRE_ENV)
 	pnpm --filter @memries/e2e run stack:wipe
-
-e2e-docker:
-	$(REQUIRE_ENV)
-ifeq ($(FORCE),1)
-	$(SCRIPT_RUN) ./apps/scripts/e2e-docker/e2e-docker.$(SCRIPT_EXT) plan --force
-else
-	$(SCRIPT_RUN) ./apps/scripts/e2e-docker/e2e-docker.$(SCRIPT_EXT) plan
-endif
-
-e2e-docker-force:
-	$(MAKE) e2e-docker FORCE=1
-
-e2e-last-runs:
-	$(SCRIPT_RUN) ./apps/scripts/e2e-docker/e2e-docker.$(SCRIPT_EXT) status

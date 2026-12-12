@@ -36,7 +36,7 @@ Out of scope unless the user asks: S3 storage, WebSockets, sharing graph, Piwigo
 ## Stack
 
 - pnpm + Turborepo workspace under `apps/` (`@memries/frontend`, `@memries/backend`, `@memries/e2e`, `@memries/scripts`)
-- Go 1.26 module `github.com/memries/memries` — chi, `database/sql` (SQLite default, PostgreSQL optional), gorilla sessions, argon2id, imaging
+- Go 1.26 module `github.com/memries/memries` — chi, `database/sql` (SQLite default, PostgreSQL optional), imaging
 - React 18 + Vite + Tailwind + TanStack Query + virtua
 - SQLite (or PostgreSQL), Caddy, Docker Compose
 
@@ -130,11 +130,4 @@ a plain `compose down -v` both keep the catalog, because it is a bind mount.
 ## Scripts
 
 New or edited scripts live in `apps/scripts/<name>/` as a unit-tested Node
-`.mjs` plus Unix and PowerShell wrappers.
-
-## A note on `.cursor/`
-
-`.cursor/skills/` and `.cursor/rules/` came from a colleague working in
-Cursor. They are not visible to Claude Code and cannot be invoked from it —
-the lint and format ones wrap exactly the commands above. Treat them as
-another tool's configuration, not as instructions to follow.
+`.mjs` plus a `.sh` wrapper.

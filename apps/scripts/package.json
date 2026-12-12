@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Memries quality-shelf planner and local ops scripts",
+  "description": "Memries build and local ops scripts",
   "scripts": {
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

@@ -1,9 +1,5 @@
 # Memries
 
-<!-- e2e-last-runs-tag:start -->
-[**E2E last-runs:** ❌ suite not recorded](#end-to-end-tests)
-<!-- e2e-last-runs-tag:end -->
-
 Lightweight photo manager. Replaces Piwigo. Modern UI focused on date-scroll browsing with switchable granularity (year / month / week / day).
 
 **Stack:** pnpm + Turborepo · Go backend · SQLite (PostgreSQL optional) · React + Vite · local password auth · Caddy reverse proxy · Docker Compose.
@@ -167,52 +163,27 @@ curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION=9.15.9 sh -
 
 Open a new shell so `pnpm` is on PATH.
 
-Windows: Defender can block the standalone installer, so use npm ([Using npm](https://pnpm.io/installation#using-npm)):
-
-```powershell
-npx get-pnpm
-corepack prepare pnpm@9.15.9 --activate
-```
-
-If Node 22 is already on PATH, Corepack is enough on any OS:
+If Node 22 is already on PATH, Corepack is enough:
 
 ```bash
 corepack enable
 corepack prepare pnpm@9.15.9 --activate
 ```
 
-`make install-requirements` enables that Corepack pin on Windows, Linux, and macOS (plus Node 22 and Go 1.26). It does not install Docker or workspace dependencies.
+`make install-requirements` enables that Corepack pin on Linux and macOS (plus Node 22 and Go 1.26). It does not install Docker or workspace dependencies.
 
 ## End-to-end tests
 
-Playwright BDD against a real Compose stack — not the one on `:80`. All feature files run in one `make e2e` process. Last-runs are the recorded result of the last `/e2e-docker` suite pass (id `memries`). Catalog marks follow that one finding. Host commands below need [pnpm](#pnpm).
-
-<!-- e2e-last-runs-catalog:start -->
-- ❌ **Albums** — Create, add a Photo, count survives reload. Opening an Album shows its Photos. Long-press on the Album page unmembers; the Photo stays in the library.
-- ❌ **Capture time** — Newest first. EXIF DateTimeOriginal wins; no EXIF uses file time. Sync keeps favorites and album membership.
-- ❌ **Empty library states** — Favorites and a new Album explain themselves when they have nothing to show.
-- ❌ **Index run splash** — Folder Sync shows the Index run, then Memories. A missing Original is pruned; a relocated Photo keeps its identity.
-- ❌ **Sign in** — The password form puts the reader on Memories.
-- ❌ **Long-press photo actions** — Long-press offers album rows (name left, count right). Tapping a row adds the Photo once.
-- ❌ **Motion** — Open, close, granularity, and scroll move by default. Reduced motion makes them instant.
-- ❌ **Library navigation** — Side nav on wide viewports, bottom bar on narrow. Re-opening Albums leaves an Album page. Today jumps to the newest Timeline Group.
-- ❌ **Light and dark theme** — First visit follows the system. Toggle persists.
-- ❌ **Timeline periods** — Year / month / week / day headings follow capture time. The pinned label follows the first visible Timeline Group.
-- ❌ **Photo viewer gestures** — Swipe past a threshold for next/previous. A short drag snaps back. Drag down dismisses.
-- ❌ **Photo viewer keyboard** — The viewer is a dialog: Escape closes, arrows move, F favorites, Tab stays inside. Close returns focus to the Photo.
-- ❌ **Photo viewer** — Opens from Memories. Favorite, album, next/previous, close.
-- ❌ **HEIC** — Indexed and browsable, with capture time and orientation read from the container ([0025](docs/adr/0025-heic-and-the-cgo-build.md), [0026](docs/adr/0026-heic-capture-time-and-orientation.md)). The viewer opens a 2048px JPEG rendition, since Chrome and Firefox cannot display the original.
-<!-- e2e-last-runs-catalog:end -->
+Playwright BDD against a real Compose stack — not the one on `:80`. All feature files under [apps/e2e/features](apps/e2e/features) run in one `make e2e` process. Host commands below need [pnpm](#pnpm).
 
 ```bash
 pnpm install
 pnpm --filter @memries/e2e exec playwright install chromium
 make e2e          # first compose build can take several minutes
 make e2e-down     # stop; keep e2e volumes
-make e2e-docker-force  # plan a fresh suite run
 ```
 
-See [apps/e2e/README.md](apps/e2e/README.md) for reuse of a running stack, wipe, and cleanup of `.work/`. `make e2e-last-runs` fails unless the suite last-run passed.
+See [apps/e2e/README.md](apps/e2e/README.md) for reuse of a running stack, wipe, and cleanup of `.work/`.
 
 ## Layout
 
@@ -235,7 +206,7 @@ apps/frontend/       React + Vite + Tailwind (@memries/frontend)
     hooks            photos infinite query, index status
     lib              authenticated API client, date helpers
 apps/e2e/            isolated Playwright BDD + Compose project memries-e2e
-apps/scripts/        quality-shelf planners + install-requirements
+apps/scripts/        build, catalog and install-requirements scripts
 deploy/
   caddy/Caddyfile    routes /api, /auth
 data/

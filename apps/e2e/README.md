@@ -25,8 +25,7 @@ pnpm --filter @memries/e2e test
 `test` runs `stack.mjs up` itself before Playwright, and that is deliberate. `up` is `compose up -d --build`, so Compose decides whether anything needs rebuilding — fast when nothing changed, and a rebuild when it did. Without it, `reuseExistingServer` in [`playwright.config.ts`](playwright.config.ts) probes the origin, finds a stack from an earlier run still answering, and skips the build: the suite then runs a whole profile against an image built from older source. That has happened, and the symptom was not a stale image but 72 scenarios failing on an empty timeline, because the server could not find an indexer binary that the current Dockerfile installs and the running image did not.
 
 `make e2e` from the app root is the same as `pnpm --filter @memries/e2e test`.
-`make e2e-docker` plans the suite; `make e2e-docker-force` marks it `needs-run` so `/e2e-docker --force` can refresh last-runs.
-What the suite proves — and whether its last-run passed — is on the [main README](../../README.md#end-to-end-tests). `make e2e-last-runs` fails unless that last-run is green.
+What the suite covers is in [features/](features/).
 
 No account has a password. The suite plays the authenticating proxy: `signIn` sets `Remote-Email` on the browser context to its worker's owner, and the stack's Caddy passes it through ([ADR 0032](../../docs/adr/0032-identity-from-a-forward-auth-proxy.md)).
 

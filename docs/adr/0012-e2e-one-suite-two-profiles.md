@@ -3,11 +3,11 @@
 - Status: Accepted
 - Date: 2026-08-28
 - Source type: Internal decision (test orchestration)
-- Supersedes: the per-feature stacks that preceded it, and the e2e slices in [0010](0010-memries-platform-quality-shelf.md)
+- Supersedes: the per-feature stacks that preceded it
 
 ## Key thesis
 
-`/e2e-docker` plans and records **one** Playwright suite against **one** Compose stack (`memries-e2e` on 18080), one test at a time, headless, in both profiles. There are no per-feature stacks, slots, or worktrees.
+`make e2e` runs **one** Playwright suite against **one** Compose stack (`memries-e2e` on 18080), one test at a time, headless, in both profiles. There are no per-feature stacks, slots, or worktrees.
 
 ## Context
 
@@ -85,16 +85,12 @@ coordinator with a single run slot.
    - No `CI`: `retries: 0`, no trace/screenshot, reporter `list`.
    - `CI=true`: `retries: 4`, `forbidOnly`, reporter `list` + `github`, `trace: 'on-first-retry'`, `screenshot: 'only-on-failure'`.
 3. Stack up registers the fixture Folder and waits for its first scan ([`apps/e2e/scripts/source.mjs`](../../apps/e2e/scripts/source.mjs)). `pnpm test` runs `stack.mjs up` itself, so the step cannot be skipped by a stack that happens to be running already.
-4. `/e2e-docker` is parent-only in this checkout: `plan` (dry JSON) → optional coverage under `apps/e2e/` → `make e2e` → `record memries`. No child agents, no merge/close of feature worktrees.
-5. last-runs has one id `memries`. The first `record` drops leftover per-feature keys. `lastCommit` advances only on pass. README tag is one suite line; the catalog keeps feature blurbs and marks them from that finding.
-6. `/platform-quality` wave **e2e** is the same parent flow. After it, `--wave 2` (lint). No `--wave 1.2`. Lint/format/a11y still fan out (cap 4).
-7. `--force` marks the suite `needs-run`. Docker Desktop must be running or the plan skips with `docker-unavailable`.
+4. Docker must be running; the suite builds and starts its own stack.
 
 ## Consequences
 
-- Opening Memries as its own workspace is enough to plan, run, and record the suite.
+- Opening Memries as its own workspace is enough to run the suite.
 - The suite is serial in both profiles, and a local run takes roughly twenty
   minutes. That is the price of a server-wide library; see the amendment above.
 - A fresh catalog needs no manual setup. `make e2e-wipe` followed by `make e2e`
   rebuilds the fixtures, the Folder and the index from nothing.
-- The Platform umbrella must not be edited from a Memries-only change.

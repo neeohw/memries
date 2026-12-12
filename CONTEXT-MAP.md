@@ -12,9 +12,8 @@ Stay in this repository. Do not read or edit parent directories.
 | [0004](docs/adr/0004-cursor-paginated-photos.md) | Admin-started Index run (Scan on the Folders page is the only trigger; the splash never starts one); the run is a `memries-indexer` child process found beside the server, reporting progress as JSON on stdout; `POST /api/index/stop` ends it and `stopped` reads as ready, since what it indexed is kept; composite-cursor `/api/photos`; a status read is row lookups only — no disk walk, so a library that grew is noticed by whoever presses Scan |
 | [0005](docs/adr/0005-capture-time-stable-identity.md) | Capture clock, stable Photo `_key`, persisted owner library |
 | [0007](docs/adr/0007-viewport-forced-compact-thumbs.md) | Compact grids: 256 at viewport ≥1280px, else 512; no `srcset` |
-| [0010](docs/adr/0010-memries-platform-quality-shelf.md) | Local `/platform-quality`: a11y → e2e suite → lint → format; e2e slices superseded by [0012](docs/adr/0012-e2e-one-suite-two-profiles.md) |
-| [0011](docs/adr/0011-turborepo-pnpm-workspace.md) | pnpm + Turbo workspace under `apps/`; prune + fill-extras in Docker; quality shelf paths retargeted |
-| [0012](docs/adr/0012-e2e-one-suite-two-profiles.md) | One `memries-e2e` stack; `/e2e-docker` plans and records id `memries`; headless and serial in both profiles; stack up registers the fixture Folder |
+| [0011](docs/adr/0011-turborepo-pnpm-workspace.md) | pnpm + Turbo workspace under `apps/`; prune + fill-extras in Docker |
+| [0012](docs/adr/0012-e2e-one-suite-two-profiles.md) | One `memries-e2e` stack run by `make e2e`; headless and serial in both profiles; stack up registers the fixture Folder |
 | [0013](docs/adr/0013-admin-managed-sources.md) | Admin-managed Sources (local path or WebDAV); keys `<source id>/<path>`; the viewer names the Folder and the path inside it on hover; thumbs stay on local disk |
 | [0014](docs/adr/0014-pluggable-sql-store.md) | Relational catalog over `database/sql`: SQLite default, PostgreSQL optional; pure-Go drivers keep `CGO_ENABLED=0`; migrations append-only, a catalog upgrades in place |
 | [0015](docs/adr/0015-build-tagged-thumbnail-backend.md) | Thumbnail backend chosen by build tag: pure Go default, `-tags vips` (3.3x) for the device; chained ladder; atomic writes |
@@ -49,8 +48,7 @@ Stay in this repository. Do not read or edit parent directories.
 | Edits | [internal/library](apps/backend/internal/library/library.go), [api/edits.go](apps/backend/internal/api/edits.go), [EditDialogs](apps/frontend/src/components/EditDialogs.tsx), [TrashView](apps/frontend/src/components/TrashView.tsx) | Delete to the trash, restore, empty after 60 days (hourly janitor), re-date via exiftool then index the one file through the upload queue ([0035](docs/adr/0035-admin-edits-date-and-deletes.md)) |
 | Timeline UI | [apps/frontend/src](apps/frontend/src) | [App.tsx](apps/frontend/src/App.tsx) → [Timeline.tsx](apps/frontend/src/components/Timeline.tsx) → [groupPhotos.ts](apps/frontend/src/lib/groupPhotos.ts); catalog in [lib/api.ts](apps/frontend/src/lib/api.ts) |
 | Local ops | [docker-compose.yml](docker-compose.yml), [deploy/](deploy/), [Makefile](Makefile) | Caddy routes `/api` and `/auth`; catalog reset `make db-clear` ([0014](docs/adr/0014-pluggable-sql-store.md)); images [Dockerfile.frontend](Dockerfile.frontend) / [Dockerfile.backend](Dockerfile.backend) |
-| Isolated Playwright BDD | [apps/e2e/](apps/e2e/) | One suite on `memries-e2e` / 18080 ([0012](docs/adr/0012-e2e-one-suite-two-profiles.md)); skill [`.cursor/skills/e2e-docker/`](.cursor/skills/e2e-docker/) |
-| Quality shelf | [`.cursor/skills/`](.cursor/skills/) | `/platform-quality` waves and last-runs ([0010](docs/adr/0010-memries-platform-quality-shelf.md), [0012](docs/adr/0012-e2e-one-suite-two-profiles.md)); planner [`apps/scripts/app-fanout/app-fanout.mjs`](apps/scripts/app-fanout/app-fanout.mjs) |
+| Isolated Playwright BDD | [apps/e2e/](apps/e2e/) | One suite on `memries-e2e` / 18080 ([0012](docs/adr/0012-e2e-one-suite-two-profiles.md)) |
 | Build graph | [package.json](package.json), [turbo.json](turbo.json) | pnpm workspace + Turbo ([0011](docs/adr/0011-turborepo-pnpm-workspace.md)); host install [apps/scripts/install-requirements/](apps/scripts/install-requirements/) |
 
 ```mermaid

@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createDeps, goCommandCandidates, main } from './install-requirements.mjs';
+import { createDeps, main } from './install-requirements.mjs';
 import {
   GO_VERSION,
   NODE_VERSION,
-  PNPM_VERSION,
   goSatisfies,
   goTarballUrl,
   nodeSatisfies,
@@ -23,8 +22,8 @@ describe('version helpers', () => {
       minor: 26,
       patch: 11,
     });
-    assert.equal(goSatisfies('go version go1.25.0 windows/amd64'), false);
-    assert.equal(goSatisfies('go version go1.26.11 windows/amd64'), true);
+    assert.equal(goSatisfies('go version go1.25.0 linux/amd64'), false);
+    assert.equal(goSatisfies('go version go1.26.11 linux/amd64'), true);
     assert.equal(goSatisfies('go version go1.27.4 linux/amd64'), true);
   });
 
@@ -46,67 +45,9 @@ describe('version helpers', () => {
       `https://go.dev/dl/go${GO_VERSION}.darwin-amd64.tar.gz`,
     );
   });
-
-  it('probes the default Windows Go install path', () => {
-    const bins = goCommandCandidates('win32', { ProgramFiles: 'C:\\Program Files' });
-    assert.deepEqual(bins, ['go', 'C:\\Program Files\\Go\\bin\\go.exe', 'C:\\Go\\bin\\go.exe']);
-    assert.deepEqual(goCommandCandidates('linux', {}), ['go']);
-  });
 });
 
 describe('main', () => {
-  it('uses winget on Windows when tools are missing', async () => {
-    const winget = [];
-    const logs = [];
-    const status = await main([], {
-      platform: () => 'win32',
-      nodeOk: () => false,
-      goFound: () => true,
-      goOk: () => true,
-      goVersion: () => 'go version go1.26.11 windows/amd64',
-      wingetInstall: (id) => winget.push(id),
-      enableCorepack: () => logs.push('corepack'),
-      log: (msg) => logs.push(String(msg)),
-    });
-    assert.equal(status, 0);
-    assert.deepEqual(winget, ['OpenJS.NodeJS.LTS']);
-    assert.ok(logs.includes('corepack'));
-    assert.ok(logs.some((line) => line.includes('pnpm install')));
-  });
-
-  it('skips winget when versions already satisfy', async () => {
-    const winget = [];
-    await main([], {
-      platform: () => 'win32',
-      nodeOk: () => true,
-      goFound: () => true,
-      goOk: () => true,
-      nodeVersion: () => 'v22.23.2',
-      goVersion: () => 'go version go1.26.11 windows/amd64',
-      wingetInstall: (id) => winget.push(id),
-      enableCorepack: () => {},
-      log: () => {},
-    });
-    assert.deepEqual(winget, []);
-  });
-
-  it('skips Go install and update when any Go is already found', async () => {
-    const winget = [];
-    const logs = [];
-    await main([], {
-      platform: () => 'win32',
-      nodeOk: () => true,
-      nodeVersion: () => 'v22.23.2',
-      goFound: () => true,
-      goVersion: () => 'go version go1.22.5 windows/amd64',
-      wingetInstall: (id) => winget.push(id),
-      enableCorepack: () => {},
-      log: (msg) => logs.push(String(msg)),
-    });
-    assert.deepEqual(winget, []);
-    assert.ok(logs.some((line) => /skipping install and update/i.test(line)));
-  });
-
   it('downloads official tarballs on Linux when tools are missing', async () => {
     const downloads = [];
     await main([], {
@@ -164,24 +105,11 @@ describe('main', () => {
     assert.ok(logs.some((line) => /skipping corepack enable/i.test(line)));
   });
 
-  it('runs corepack enable via the Windows shell so corepack.cmd resolves', () => {
-    const calls = [];
-    const deps = createDeps({
-      platform: () => 'win32',
-      pnpmFound: () => false,
-      spawn: (cmd, args, opts) => {
-        calls.push({ cmd, args, shell: Boolean(opts?.shell) });
-        return { status: 0, stdout: '', stderr: '' };
-      },
-      log: () => {},
-    });
-    deps.enableCorepack();
-    assert.equal(calls[0].cmd, 'corepack');
-    assert.deepEqual(calls[0].args, ['enable']);
-    assert.equal(calls[0].shell, true);
-    assert.equal(calls[1].cmd, 'corepack');
-    assert.deepEqual(calls[1].args, ['prepare', `pnpm@${PNPM_VERSION}`, '--activate']);
-    assert.equal(calls[1].shell, true);
+  it('rejects a platform it has no installer for', async () => {
+    await assert.rejects(
+      main([], { platform: () => 'win32', log: () => {} }),
+      /Use Linux or macOS/,
+    );
   });
 
   it('downloads official tarballs on macOS when tools are missing', async () => {
@@ -205,10 +133,7 @@ describe('main', () => {
       `https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-darwin-arm64.tar.gz`,
     );
     assert.equal(downloads[0].strip, 1);
-    assert.equal(
-      downloads[1].url,
-      `https://go.dev/dl/go${GO_VERSION}.darwin-arm64.tar.gz`,
-    );
+    assert.equal(downloads[1].url, `https://go.dev/dl/go${GO_VERSION}.darwin-arm64.tar.gz`);
     assert.equal(downloads[1].strip, 0);
   });
 });
