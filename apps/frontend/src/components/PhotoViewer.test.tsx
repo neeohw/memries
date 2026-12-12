@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '../i18n/I18nProvider';
 import { intlLocale } from '../i18n/locale';
@@ -151,6 +151,50 @@ describe('PhotoViewer', () => {
     }
   });
 
+  // A turned image is laid out unturned, so its width runs along the stage's
+  // height. The `max-w-full` cap measured it against the stage's width
+  // instead, and a landscape photo on an upright phone was letterboxed down
+  // to a fraction of the glass.
+  it('fills an upright phone with a turned landscape photo', () => {
+    const wide = testPhoto({ width: 1600, height: 900 });
+    const real = window.matchMedia;
+    const phone = vi
+      .spyOn(window, 'matchMedia')
+      .mockImplementation((query: string) =>
+        query === '(pointer: coarse) and (hover: none)'
+          ? ({ ...real(query), matches: true } as MediaQueryList)
+          : real(query),
+      );
+    // Every element measures as an upright phone's stage.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 400, 700));
+    try {
+      render(
+        <PhotoViewer
+          photos={[wide]}
+          activeId={wide.id}
+          origin={null}
+          onClose={() => {}}
+          onChange={() => {}}
+          onToggleFavorite={() => {}}
+          albums={[]}
+          onAddToAlbum={() => {}}
+        />,
+      );
+      const img = screen.getByRole('img');
+      expect(img.style.transform).toContain('rotate(90deg)');
+      // 1600x900 into the swapped 700x400 stage: 700 wide before the turn,
+      // which only fits because the 400px-wide cap is lifted.
+      expect(img.style.width).toBe('700px');
+      expect(img.style.maxWidth).toBe('none');
+      expect(img.style.maxHeight).toBe('none');
+    } finally {
+      rect.mockRestore();
+      phone.mockRestore();
+    }
+  });
+
   // "3 of 11" earns its row in an Album, where the set is finite and someone
   // chose it. In the library and in Favorites the set is the whole timeline,
   // paged as the reader moves, so the total says how much has loaded rather
@@ -266,5 +310,39 @@ describe('PhotoViewer', () => {
         screen.getByRole(name.startsWith('Open') ? 'link' : 'button', { name }),
       ).toHaveAttribute('title', name);
     }
+  });
+
+  // Two fingers zoom the photo; one finger then moves around inside it rather
+  // than swiping to the next photo, which is what it does at rest.
+  it('pinches to zoom and pans a zoomed photo instead of swiping', () => {
+    const second = testPhoto({ id: 'second' });
+    const onChange = vi.fn();
+    const { container } = render(
+      <PhotoViewer
+        photos={[photo, second]}
+        activeId={photo.id}
+        origin={null}
+        onClose={() => {}}
+        onChange={onChange}
+        onToggleFavorite={() => {}}
+        albums={[]}
+        onAddToAlbum={() => {}}
+      />,
+    );
+    const stage = container.querySelector<HTMLElement>('[data-viewer-stage]')!;
+    stage.setPointerCapture = vi.fn();
+
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 100, clientY: 300 });
+    fireEvent.pointerDown(stage, { pointerId: 2, clientX: 200, clientY: 300 });
+    fireEvent.pointerMove(stage, { pointerId: 2, clientX: 300, clientY: 300 });
+    expect(stage).toHaveAttribute('data-viewer-zoom', '2.00');
+    fireEvent.pointerUp(stage, { pointerId: 2, clientX: 300, clientY: 300 });
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 100, clientY: 300 });
+
+    fireEvent.pointerDown(stage, { pointerId: 3, clientX: 400, clientY: 300 });
+    fireEvent.pointerMove(stage, { pointerId: 3, clientX: 100, clientY: 300 });
+    fireEvent.pointerUp(stage, { pointerId: 3, clientX: 100, clientY: 300 });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(stage).toHaveAttribute('data-viewer-zoom', '2.00');
   });
 });
