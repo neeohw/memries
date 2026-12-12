@@ -8,6 +8,19 @@ import { photoLocation } from '../lib/photoLocation';
 import { viewerFallbackSrc } from '../lib/photoSrc';
 import { resolveViewerGesture } from '../lib/viewerGesture';
 import {
+  clampZoom,
+  distance,
+  DOUBLE_TAP_MS,
+  DOUBLE_TAP_PX,
+  doubleTapZoom,
+  isZoomed,
+  midpoint,
+  pinchZoom,
+  ZOOM_REST,
+  type Point,
+  type ViewerZoom,
+} from '../lib/viewerZoom';
+import {
   rotatedFit,
   screenTurnsPhotos,
   shouldRotatePhoto,
@@ -81,6 +94,21 @@ export function PhotoViewer({
   const dragRef = useRef({ x: 0, y: 0 });
   const closingRef = useRef(false);
   const [drag, setDrag] = useState({ x: 0, y: 0 });
+  /**
+   * Pinch-to-zoom (lib/viewerZoom). Every finger on the stage is tracked by
+   * pointer id: one finger swipes at rest and pans when zoomed, two pinch.
+   * `gestureRef` holds what the fingers are doing until the last one lifts,
+   * so a pinch that ends with one finger still down does not turn into a
+   * swipe to the next photo.
+   */
+  const [zoom, setZoom] = useState<ViewerZoom>(ZOOM_REST);
+  const [zoomGlide, setZoomGlide] = useState(false);
+  const pointersRef = useRef(new Map<number, Point>());
+  const gestureRef = useRef<'swipe' | 'pinch' | 'pan' | 'spent' | null>(null);
+  const pinchRef = useRef<{ zoom: ViewerZoom; mid: Point; distance: number } | null>(null);
+  const panRef = useRef<{ zoom: ViewerZoom; at: Point } | null>(null);
+  const tapRef = useRef<{ time: number; at: Point; moved: boolean } | null>(null);
+  const lastTapRef = useRef<{ time: number; at: Point } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
   /**
@@ -146,6 +174,9 @@ export function PhotoViewer({
 
   if (photo?.id !== motionPhotoId) {
     setMotionPhotoId(photo?.id);
+    // Each photo opens fitted, whatever the last one was zoomed to.
+    setZoom(ZOOM_REST);
+    setZoomGlide(false);
     if (!reducedMotion) setMotion('navigating');
   }
 
@@ -365,6 +396,69 @@ export function PhotoViewer({
   // is facing.
   const imageTransform = rotated ? 'rotate(90deg)' : undefined;
 
+  // A clip has its own controls to hold a finger, and nothing to zoom into.
+  const zoomable = photo.kind !== 'video';
+  // The photo as drawn at rest, in screen orientation: a turned photo's box is
+  // laid out unturned, so its sides swap on the way to the screen.
+  const visual = imageBox
+    ? rotated
+      ? { width: imageBox.height, height: imageBox.width }
+      : imageBox
+    : { width: frame.w, height: frame.h };
+  const fitZoom = (next: ViewerZoom) => clampZoom(next, visual, frame);
+  const zoomed = zoomable && isZoomed(zoom);
+
+  /** A screen point relative to the stage's centre, where the zoom's origin is. */
+  const fromCentre = (point: Point): Point => {
+    const box = stageRef.current?.getBoundingClientRect();
+    if (!box) return { x: 0, y: 0 };
+    return { x: point.x - box.left - box.width / 2, y: point.y - box.top - box.height / 2 };
+  };
+
+  /** The two fingers of a pinch, as a midpoint from the centre and a spread. */
+  const fingers = () => {
+    const [a, b] = [...pointersRef.current.values()];
+    return { mid: fromCentre(midpoint(a, b)), distance: distance(a, b) };
+  };
+
+  /** Drop a swipe in progress, for when a second finger makes it a pinch. */
+  const abandonSwipe = () => {
+    startRef.current = null;
+    if (dragRef.current.x || dragRef.current.y) {
+      dragRef.current = { x: 0, y: 0 };
+      setDrag({ x: 0, y: 0 });
+    }
+  };
+
+  /** Swipe to a neighbour, or glide back, once the swiping finger lifts. */
+  const endSwipe = () => {
+    const { x, y } = dragRef.current;
+    startRef.current = null;
+    const gesture = resolveViewerGesture(x, y);
+    const width = stageBox.w || Math.abs(x);
+    // Only where there is something to go to: a swipe past the
+    // last photo glides back rather than off the end.
+    if (gesture === 'next' && canNext) beginGlide(-width, 1);
+    else if (gesture === 'prev' && canPrev) beginGlide(width, -1);
+    else if (x || y) beginGlide(0, 0);
+  };
+
+  /**
+   * A tap that lifted without travelling. Two in quick succession at the same
+   * spot zoom in on it, or back out. Touch only: a double click on a laptop
+   * keeps meaning nothing here, as it always has.
+   */
+  const tapped = (at: Point, time: number) => {
+    const last = lastTapRef.current;
+    if (last && time - last.time <= DOUBLE_TAP_MS && distance(last.at, at) <= DOUBLE_TAP_PX) {
+      lastTapRef.current = null;
+      setZoomGlide(true);
+      setZoom(fitZoom(doubleTapZoom(zoom, fromCentre(at))));
+      return;
+    }
+    lastTapRef.current = { time, at };
+  };
+
   /** A neighbour, drawn from the local thumb and one stage away. */
   const peek = (neighbour: Photo | undefined, side: 'prev' | 'next') => {
     if (!neighbour) return null;
@@ -390,7 +484,7 @@ export function PhotoViewer({
           className="max-h-full max-w-full rounded-2xl object-contain shadow-lift"
           style={{
             transform: turn ? 'rotate(90deg)' : undefined,
-            ...(box ? { width: `${box.width}px`, height: `${box.height}px` } : null),
+            ...(box ? boxStyle(box) : null),
           }}
         />
       </div>
@@ -545,34 +639,97 @@ export function PhotoViewer({
               data-viewer-stage
               data-viewer-rotated={rotated || undefined}
               className="relative flex min-h-0 min-w-0 flex-1 touch-none items-center justify-center overflow-hidden"
+              data-viewer-zoom={zoomed ? zoom.scale.toFixed(2) : undefined}
               onPointerDown={(event) => {
                 if (closingRef.current) return;
-                startRef.current = { x: event.clientX, y: event.clientY };
                 event.currentTarget.setPointerCapture(event.pointerId);
+                const at = { x: event.clientX, y: event.clientY };
+                const pointers = pointersRef.current;
+                pointers.set(event.pointerId, at);
+                setZoomGlide(false);
+                if (pointers.size === 1) {
+                  tapRef.current = { time: event.timeStamp, at, moved: false };
+                  if (zoomed) {
+                    gestureRef.current = 'pan';
+                    panRef.current = { zoom, at };
+                  } else {
+                    gestureRef.current = 'swipe';
+                    startRef.current = at;
+                  }
+                } else if (pointers.size === 2) {
+                  abandonSwipe();
+                  tapRef.current = null;
+                  if (zoomable) {
+                    gestureRef.current = 'pinch';
+                    pinchRef.current = { zoom: zoomed ? zoom : ZOOM_REST, ...fingers() };
+                  } else {
+                    gestureRef.current = 'spent';
+                  }
+                }
               }}
               onPointerMove={(event) => {
-                if (!startRef.current) return;
-                const next = {
-                  x: event.clientX - startRef.current.x,
-                  y: event.clientY - startRef.current.y,
-                };
-                dragRef.current = next;
-                setDrag(next);
+                const pointers = pointersRef.current;
+                if (!pointers.has(event.pointerId)) return;
+                const at = { x: event.clientX, y: event.clientY };
+                pointers.set(event.pointerId, at);
+                const tap = tapRef.current;
+                if (tap && distance(tap.at, at) > DOUBLE_TAP_PX / 3) tap.moved = true;
+                const gesture = gestureRef.current;
+                if (gesture === 'swipe' && startRef.current) {
+                  const next = {
+                    x: event.clientX - startRef.current.x,
+                    y: event.clientY - startRef.current.y,
+                  };
+                  dragRef.current = next;
+                  setDrag(next);
+                } else if (gesture === 'pan' && panRef.current) {
+                  const start = panRef.current;
+                  setZoom(
+                    fitZoom({
+                      scale: start.zoom.scale,
+                      x: start.zoom.x + at.x - start.at.x,
+                      y: start.zoom.y + at.y - start.at.y,
+                    }),
+                  );
+                } else if (gesture === 'pinch' && pinchRef.current && pointers.size >= 2) {
+                  setZoom(fitZoom(pinchZoom(pinchRef.current.zoom, pinchRef.current, fingers())));
+                }
               }}
-              onPointerUp={() => {
-                const { x, y } = dragRef.current;
-                startRef.current = null;
-                const gesture = resolveViewerGesture(x, y);
-                const width = stageBox.w || Math.abs(x);
-                // Only where there is something to go to: a swipe past the
-                // last photo glides back rather than off the end.
-                if (gesture === 'next' && canNext) beginGlide(-width, 1);
-                else if (gesture === 'prev' && canPrev) beginGlide(width, -1);
-                else if (x || y) beginGlide(0, 0);
+              onPointerUp={(event) => {
+                const pointers = pointersRef.current;
+                if (!pointers.delete(event.pointerId)) return;
+                const gesture = gestureRef.current;
+                if (gesture === 'swipe') endSwipe();
+                if (gesture === 'pinch' && pointers.size === 1) {
+                  // The finger still down carries on as a pan if the photo
+                  // stayed zoomed, and does nothing at all if it did not.
+                  const [rest] = [...pointers.values()];
+                  if (isZoomed(zoom)) {
+                    gestureRef.current = 'pan';
+                    panRef.current = { zoom, at: rest };
+                  } else {
+                    gestureRef.current = 'spent';
+                  }
+                }
+                if (pointers.size > 0) return;
+                gestureRef.current = null;
+                const tap = tapRef.current;
+                tapRef.current = null;
+                if (tap && !tap.moved && zoomable && event.pointerType === 'touch') {
+                  tapped({ x: event.clientX, y: event.clientY }, event.timeStamp);
+                }
               }}
-              onPointerCancel={() => {
-                startRef.current = null;
-                if (dragRef.current.x || dragRef.current.y) beginGlide(0, 0);
+              onPointerCancel={(event) => {
+                const pointers = pointersRef.current;
+                if (!pointers.delete(event.pointerId)) return;
+                if (gestureRef.current === 'swipe') {
+                  startRef.current = null;
+                  if (dragRef.current.x || dragRef.current.y) beginGlide(0, 0);
+                }
+                if (pointers.size === 0) {
+                  gestureRef.current = null;
+                  tapRef.current = null;
+                }
               }}
             >
               {/*
@@ -593,11 +750,21 @@ export function PhotoViewer({
                   transition: glide && !reducedMotion ? 'transform 240ms ease-out' : undefined,
                 }}
                 onTransitionEnd={(event) => {
-                  if (event.propertyName === 'transform') settle();
+                  // Only its own: the zoom layer inside ends transitions too.
+                  if (event.target === event.currentTarget && event.propertyName === 'transform')
+                    settle();
                 }}
               >
                 {peek(prevPhoto, 'prev')}
-                <div className="absolute inset-0 flex items-center justify-center">
+                <div
+                  className="absolute inset-0 flex items-center justify-center"
+                  style={{
+                    transform: zoomed
+                      ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`
+                      : undefined,
+                    transition: zoomGlide && !reducedMotion ? 'transform 200ms ease' : undefined,
+                  }}
+                >
                   {photo.kind === 'video' ? (
                     <VideoStage photo={photo} box={viewerImageBox(photo, stageBox)} />
                   ) : (
@@ -628,9 +795,7 @@ export function PhotoViewer({
                         transform: imageTransform,
                         // The size the original will be drawn at, given to the
                         // thumbnail as well: see viewerImageBox.
-                        ...(imageBox
-                          ? { width: `${imageBox.width}px`, height: `${imageBox.height}px` }
-                          : null),
+                        ...(imageBox ? boxStyle(imageBox) : null),
                       }}
                       onError={() => {
                         if (src !== preview) setSrc(preview);
@@ -712,4 +877,24 @@ export function PhotoViewer({
 
 function lastIndex<T>(list: T[]): number {
   return list.length - 1;
+}
+
+/**
+ * An image's computed box as inline style, with the `max-*` caps lifted.
+ *
+ * The classes cap at the stage, which is right for an image laid out the way
+ * it is drawn. A turned one is laid out unturned, so its width is measured
+ * against the stage's *height* (rotatedFit) and `max-w-full` would cut it
+ * down to the stage's width: `object-contain` then letterboxes the photo
+ * inside that, and a landscape photo on an upright phone comes out a third
+ * smaller than the glass allows. The box already fits the stage, so the caps
+ * only ever got in the way.
+ */
+function boxStyle(box: { width: number; height: number }) {
+  return {
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+    maxWidth: 'none',
+    maxHeight: 'none',
+  };
 }
