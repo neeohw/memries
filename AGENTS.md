@@ -2,7 +2,7 @@
 
 ## This workspace
 
-This repository is Memries only. Work inside this folder. Do not open, edit, or depend on parent directories, sibling apps, or paths outside this repo (including external phased-plan notes). Human onboarding lives in [README.md](README.md); this file is for agents.
+This repository is Memries only. Work inside this folder. Do not open, edit, or depend on parent directories, sibling apps, or paths outside this repo (including external phased-plan notes). Human onboarding lives in [README.md](README.md) (users) and [DEVELOPER.md](DEVELOPER.md) (contributors); this file is for agents.
 
 ## Before changing code
 
@@ -56,7 +56,7 @@ Follow the README quick start (Compose + `memries.yaml`, the server's one config
 docker compose exec backend memries-indexer
 ```
 
-There is no sign-in. `auth.mode` is required and has no default: `none` runs with no authentication and makes everyone the same admin, `proxy` takes the email from a forward-auth proxy's header ([0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md), [docs/tinyauth.md](docs/tinyauth.md)). Troubleshooting and host ports are in the README.
+There is no sign-in. `auth.mode` is required and has no default: `none` runs with no authentication and makes everyone the same admin, `proxy` takes the email from a forward-auth proxy's header ([0032](docs/adr/0032-identity-from-a-forward-auth-proxy.md), [docs/tinyauth.md](docs/tinyauth.md)). Troubleshooting is in the README; host ports are in DEVELOPER.md.
 
 ## Seams
 
