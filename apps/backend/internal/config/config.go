@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -331,7 +332,13 @@ func (c *Config) validate() error {
 // config as root:memries 0640, which is how a service account reads a file it
 // does not own — the tighter check called that out as a problem on every
 // start of a correctly installed system (ADR 0030).
+//
+// Never reported on Windows: access is an ACL there, and Go makes up mode bits
+// that say 0666 for any writable file.
 func WorldReadable(path string) bool {
+	if runtime.GOOS == "windows" {
+		return false
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return false

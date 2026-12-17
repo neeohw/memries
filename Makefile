@@ -14,7 +14,7 @@
 COMPOSE ?= docker compose
 REQUIRE_ENV := test -f memries.yaml || { echo "Missing memries.yaml (copy memries.example.yaml; see README quick start)" >&2; exit 1; }
 
-.PHONY: help up down down-wipe db-clear build build-pi build-deb build-apk e2e e2e-down e2e-wipe install-requirements
+.PHONY: help up down down-wipe db-clear build build-pi build-deb build-desktop build-apk e2e e2e-down e2e-wipe install-requirements
 
 help:
 	$(info make up              Start the stack (docker compose up -d --build))
@@ -25,6 +25,7 @@ help:
 	$(info make build           turbo run build (host Node/Go/pnpm required))
 	$(info make build-pi        server + indexer for the box into dist/pi (needs Docker))
 	$(info make build-deb       the installable .deb into dist/deb (builds the frontend + binaries first; VERSION=x.y.z to bump))
+	$(info make build-desktop   the macOS or Windows archive for this machine into dist/desktop (needs libvips))
 	$(info make build-apk       the Android sync app into dist/apk (needs Docker; KEYSTORE=dir to sign))
 	$(info make install-requirements  Host Node 22, Go 1.26, corepack pnpm)
 	$(info make e2e             Playwright BDD against the isolated memries-e2e stack)
@@ -66,6 +67,12 @@ build-deb:
 	pnpm --filter @memries/frontend build
 	$(MAKE) build-pi
 	./apps/scripts/build-deb/build-deb.sh $(if $(VERSION),--version $(VERSION))
+
+# The archive for the machine this runs on: macOS, or Windows from an MSYS2
+# UCRT64 shell (ADR 0037).
+build-desktop:
+	pnpm --filter @memries/frontend build
+	./apps/scripts/build-desktop/build-desktop.sh $(if $(VERSION),--version $(VERSION))
 
 # The Android sync app (ADR 0034), unit tests included. KEYSTORE is a folder
 # outside the repository holding keystore.properties and the key.

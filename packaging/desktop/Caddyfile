@@ -1,0 +1,24 @@
+# Serves the web interface and passes /api to the Memries server. The two must
+# share one origin (ADR 0030).
+#
+# Loopback only, and only under these two names: memries.yaml ships with no
+# sign-in, so whoever reaches this is the admin. Read docs/tinyauth.md on
+# GitHub before opening it to a network.
+{
+	admin off
+	auto_https off
+}
+
+http://localhost:5988, http://127.0.0.1:5988 {
+	bind 127.0.0.1
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:5987
+	}
+
+	handle {
+		root * www
+		try_files {path} /index.html
+		file_server
+	}
+}

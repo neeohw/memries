@@ -61,11 +61,12 @@ keeps a small catalog next to them. It never moves or re-encodes an original.
 
 ## Installation
 
-There are two ways to run Memries:
+There are three ways to run Memries:
 
 | You want to… | Use |
 | --- | --- |
 | Run it for real on a Debian box (Pi, mini PC, server) | [The Debian package](#on-a-debian-box) |
+| Run it on your own Mac or Windows PC | [The desktop archive](#on-macos-or-windows) |
 | Try it on your laptop | [Docker Compose](#try-it-with-docker-compose) |
 
 ### On a Debian box
@@ -73,13 +74,13 @@ There are two ways to run Memries:
 **[INSTALL.md](INSTALL.md) is the full step-by-step guide.** It covers
 Memries, tinyauth for sign-in, and nginx in front of both.
 
-In short: build the package on a computer that has Docker and
-[pnpm](DEVELOPER.md#prerequisites), then install it on the box. The package
-targets arm64 Debian 13 (trixie).
+In short: download the package from the
+[releases page](https://github.com/neeohw/memries/releases) and install it.
+It needs Debian 13 (trixie). Take `arm64` for a Pi and other aarch64 boards,
+`amd64` for a PC. You can also [build it yourself](DEVELOPER.md#building-for-release).
 
 ```bash
-make build-deb                         # -> dist/deb/memries_<version>_arm64.deb
-sudo apt install ./memries_*_arm64.deb # on the box
+sudo apt install ./memries_*_arm64.deb
 ```
 
 The package does the following:
@@ -96,6 +97,20 @@ A web server must sit in front of Memries. Example configurations for nginx
 
 Removing the package leaves your photos alone. `apt purge` also deletes the
 catalog and the thumbnails, which a new scan rebuilds.
+
+### On macOS or Windows
+
+Download the archive from the
+[releases page](https://github.com/neeohw/memries/releases), unpack it and
+follow the `README.txt` inside:
+
+- **macOS** (Apple silicon, macOS 15 or newer): `memries_<version>_macos_arm64.tar.gz`
+- **Windows** (64-bit): `memries_<version>_windows_amd64.zip`
+
+A start script runs Memries on **http://localhost:5988**, for that computer
+only and without sign-in. Both need [Caddy](https://caddyserver.com) and
+ffmpeg, and macOS also needs libvips from Homebrew. The builds are not signed,
+so the system warns the first time.
 
 ### Try it with Docker Compose
 

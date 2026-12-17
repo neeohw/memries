@@ -36,6 +36,7 @@ Stay in this repository. Do not read or edit parent directories.
 | [0034](docs/adr/0034-android-sync-app.md) | **Built, not yet run on a phone.** Native Kotlin Android app syncing new camera-roll media over the resumable upload protocol, through the browser's address and tinyauth (WebView sign-in, session cookie); WorkManager in the background; synced files join no Album (`"album": false`); `POST /api/uploads/known` skips what the library holds |
 | [0035](docs/adr/0035-admin-edits-date-and-deletes.md) | WhatsApp file names date a photo without EXIF; an admin corrects a date by writing it into the file with exiftool, and deletes photos to `.memries-trash/` in their Folder, restorable for 60 days, then removed from disk |
 | [0036](docs/adr/0036-one-photo-whatever-its-metadata.md) | A second hash of what a file shows (JPEG without APPn, a clip's `mdat`) catches a copy Android handed out with its location zeroed; on upload the copy with a location wins and an uploaded copy without one goes to the trash |
+| [0037](docs/adr/0037-packages-from-ci.md) | GitHub Actions builds amd64 and arm64 `.deb`s, a macOS arm64 archive and a Windows amd64 zip, each natively with libvips; every package must scan a JPEG and a HEIC before it is kept; a `vX.Y.Z` tag publishes a release; the desktop archives run behind Caddy on loopback with `auth.mode: none` |
 
 ## Contexts
 

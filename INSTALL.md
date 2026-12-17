@@ -63,7 +63,9 @@ ping -c1 auth.home.lan
 
 ## 2. Memries
 
-Build the package on your development machine (it needs Docker):
+Download the package for the box from the
+[releases page](https://github.com/neeohw/memries/releases): `arm64` for a Pi,
+`amd64` for a PC. Or build it on your development machine (it needs Docker):
 
 ```bash
 make build-deb           # -> dist/deb/memries_<version>_arm64.deb

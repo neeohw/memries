@@ -93,3 +93,17 @@ func TestTailWriterKeepsTheEnd(t *testing.T) {
 		t.Errorf("tail %q, want %q", got, "bbbcccc")
 	}
 }
+
+// The server stats the indexer rather than searching PATH, so nothing adds
+// .exe for it: a Windows package would serve happily and fail every scan.
+func TestIndexerFileHasWindowsExtension(t *testing.T) {
+	for goos, want := range map[string]string{
+		"linux":   "memries-indexer",
+		"darwin":  "memries-indexer",
+		"windows": "memries-indexer.exe",
+	} {
+		if got := indexerFile(goos); got != want {
+			t.Errorf("%s: %q, want %q", goos, got, want)
+		}
+	}
+}

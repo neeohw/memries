@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,8 +21,19 @@ import (
 // IndexerBinary is the filename the server looks for beside itself.
 //
 // The same name the package installs, which is why the build emits it under
-// that name rather than cmd/'s (ADR 0004).
+// that name rather than cmd/'s (ADR 0004). Windows adds .exe; indexerFile is
+// the name on disk.
 const IndexerBinary = "memries-indexer"
+
+// indexerFile is IndexerBinary as goos names an executable. The path is
+// checked with os.Stat, which adds no extension the way a PATH search does, so
+// without this every scan on Windows fails while the server runs happily.
+func indexerFile(goos string) string {
+	if goos == "windows" {
+		return IndexerBinary + ".exe"
+	}
+	return IndexerBinary
+}
 
 // stderrTail is how much of a failed run's stderr is kept for the error
 // message. The run row holds one string and the splash shows it, so this is
@@ -80,7 +92,7 @@ func indexerPath() (string, error) {
 	if resolved, err := filepath.EvalSymlinks(self); err == nil {
 		self = resolved
 	}
-	path := filepath.Join(filepath.Dir(self), IndexerBinary)
+	path := filepath.Join(filepath.Dir(self), indexerFile(runtime.GOOS))
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", fmt.Errorf("%s is not beside the server: %w", IndexerBinary, err)

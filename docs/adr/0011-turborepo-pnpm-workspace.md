@@ -27,5 +27,5 @@ The repo was four isolated trees: npm `frontend/` and `e2e/`, a Go module in `ba
 
 ## Limitations
 
-- No remote Turbo cache and no CI workflow in this change.
+- No remote Turbo cache. CI builds the packages without Turbo ([0037](0037-packages-from-ci.md)).
 - Host install covers Linux and macOS, from official tarballs.

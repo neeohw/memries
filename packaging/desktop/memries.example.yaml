@@ -1,0 +1,32 @@
+# Memries configuration for macOS and Windows.
+#
+# The start script copies this to memries.yaml on the first run and fills in
+# the two "replace-with" values. Edit memries.yaml, not this file. Every
+# setting is explained in the README on GitHub.
+#
+# Relative paths are relative to this folder. On Windows write paths with
+# forward slashes: C:/Users/you/Pictures.
+
+server:
+  # Loopback only: Caddy, on the port below, is what the browser talks to.
+  addr: "127.0.0.1:5987"
+  # The address in the browser. It must match the Caddyfile.
+  public_url: http://localhost:5988
+  session_key: "replace-with-32-byte-random-base64"
+
+database:
+  driver: sqlite
+  dsn: data/memries.db
+
+library:
+  # Folders you may add photos from.
+  roots:
+    - "replace-with-your-pictures-folder"
+  # Thumbnails. A scan rebuilds them.
+  cache: data/thumbs
+
+# No sign-in: everyone who can reach the server is the same admin. That is
+# right for one computer on loopback and wrong for anything other people can
+# reach; docs/tinyauth.md on GitHub has the setup for that.
+auth:
+  mode: none

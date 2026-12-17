@@ -62,7 +62,7 @@ apps/frontend/       React + Vite + Tailwind (@memries/frontend)
 apps/android/        Android sync app (Kotlin, Gradle)
 apps/e2e/            Playwright BDD suite on its own Compose project
 apps/scripts/        build, catalog and install scripts (.mjs + .sh wrapper)
-packaging/           Debian package files and web server configs
+packaging/           Debian, macOS and Windows package files, web server configs
 deploy/caddy/        Caddyfile for the Compose stack
 docs/adr/            design decisions
 data/                photos, thumbnails and catalog for the Compose stack (gitignored)
@@ -198,6 +198,7 @@ you look at the frontend. See [apps/e2e/README.md](apps/e2e/README.md) for more.
 make build-pi     # dist/pi/memries-server, dist/pi/memries-indexer (arm64)
 make build-deb    # frontend + build-pi + dist/deb/memries_<version>_arm64.deb
                   # VERSION=0.1.1 to bump the package version
+make build-desktop  # dist/desktop/, the macOS or Windows archive for this machine
 make build-apk    # dist/apk/, Android app; KEYSTORE=dir to sign
 ```
 
@@ -213,6 +214,25 @@ binary built on a newer release links a newer glibc and will not run there.
 `apt install libvips-dev` and then `go build -tags vips ./cmd/server ./cmd/indexer`.
 
 The `.deb` layout is described in [0030](docs/adr/0030-debian-package.md).
+
+`make build-desktop` needs `brew install vips pkgconf` on macOS. If libarchive
+is not found, prefix it with
+`PKG_CONFIG_PATH="$(brew --prefix libarchive)/lib/pkgconfig"`. On Windows, run
+`apps/scripts/build-desktop` from an MSYS2 UCRT64 shell with the packages the
+workflow installs.
+
+### Releases
+
+[.github/workflows/packages.yml](.github/workflows/packages.yml) runs the
+checks and builds the amd64 and arm64 `.deb`s, the macOS archive and the
+Windows zip on every push to `main` and every pull request. Each package has to
+scan a JPEG and a HEIC before it is kept
+([0037](docs/adr/0037-packages-from-ci.md)). Download them from the run's
+page, or publish a release:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
 
 ## How it works
 

@@ -1,0 +1,6 @@
+# Windows would otherwise check out CRLF, and the migrations and the web
+# interface are packaged byte for byte (ADR 0037).
+* text=auto eol=lf
+*.cmd text eol=crlf
+# Committed with CRLF by Gradle.
+*.bat -text

@@ -181,7 +181,8 @@ with nothing to say so, which is exactly what happened on the first attempt.
 - **Upgrades keep the config**: it is a conffile, so dpkg prompts rather than
   overwriting, and the generated session key survives.
 - The package is architecture-specific because the binaries are. `--arch`
-  builds `amd64` from the same tree, given binaries for it.
+  builds `amd64` from the same tree, given binaries for it. CI builds both,
+  and the macOS and Windows archives ([0037](0037-packages-from-ci.md)).
 
 ## Verification
 
